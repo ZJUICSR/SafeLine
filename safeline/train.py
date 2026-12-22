@@ -555,8 +555,13 @@ def main(argv=None):
                     nrow += len(mb)
                     tok_seen += sum(e["len"] for e, _ in mb)
                 else:
+                    # Zero-weight pass keeps FSDP collectives aligned across ranks. When a
+                    # frozen reference model is active, it must also run a forward pass here
+                    # (FSDP all-gather collectives on ref_body must match across ranks).
                     batch, idx = family.collate([val_enc[0]], pad, dev)
                     h = last_hidden(body, batch, idx)
+                    if ref_body is not None:
+                        last_hidden(ref_body, batch, idx)
                     loss = head.slot_logits(h).sum() * 0.0
                 (loss / a.batch * world).backward()
             reduce_head_grads()

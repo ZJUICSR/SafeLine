@@ -59,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - GRPO groups are kept within a rank; `--batch % (world * group_size) == 0` is validated.
 - Warmup checkpoints save only the decision head (`head.pt` + metadata); SFT/RL restore the head from any `--init` checkpoint.
 - Serving inference applies the decision head's per-kind slot selection once (no duplicate slicing).
+- RL with an active frozen reference model now also runs the reference forward in the zero-weight padding branch, preventing FSDP collective mismatch when ranks have different micro-batch counts (e.g. 2-GPU GRPO).
 - Multipart asset uploads accept explicit `part` references and validate bounded sizes.
 
 ### Known limitations
