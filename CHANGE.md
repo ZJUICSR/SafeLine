@@ -66,6 +66,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `safeline/data.py` loader updated for the newest schema: image paths are read from the `file` column (with `modality` validation, e.g. `"image"`) while legacy `state` is still accepted; empty `state` values fall back to `file`; normalised rows carry both `state`/`file` and `image`.
 - RLCD default epoch count is now **3** (`--epochs`/`EPOCHS` still override; warmup/SFT remain 1 epoch by default).
 
+### Chained Qwen3.5-9B → Qwen3.8-27B training (`scripts/chain_9b_to_27b.sh`)
+
+- Added `scripts/chain_9b_to_27b.sh`: waits for Qwen3.5-9B SFT to finish, runs Qwen3.5-9B RLCD (3 epochs), then trains Qwen3.8-27B (warmup 1 epoch → SFT 2 epochs → RL 3 epochs, LoRA r=32) with a free-memory guard.
+- CPU-offload analysis for Qwen3.8-27B LoRA (r=32) on 2×96 GB GPUs:
+  - model size 26.09B parameters, 55.6 GB checkpoint; 249.5M LoRA trainable parameters (1.0 GB fp32) + 0.22M decision head;
+  - FSDP2-sharded bf16 base ≈ 25.8 GB/GPU; measured smoke peaks ≈ 34 GB/GPU for SFT and ≈ 64 GB/GPU for RL (with frozen reference model), well under the 95 GB capacity;
+  - therefore `--cpu_offload` is **not required** for Qwen3.8-27B LoRA on 2 GPUs; the chain script still skips 27B training if GPU0 has < 72 GB free (`NEED_FREE_MB`).
+
 ### Known limitations
 
 - The original Qwen4 tokenizer depends on `xgrammar/tvm_ffi`; offline environments use the bundled `tokenizer-compat` fast tokenizer, which does not affect prompt rendering or the verbalizer protocol.
