@@ -6,7 +6,7 @@ whose rows describe an image-based decision problem:
 
 * ``kind == "noul"``: a yes/no question; ``criteria`` is a localized (yes, no) pair and
   ``target`` is a single P(yes). Rows are canonicalised to options ``["false", "true"]``
-  with target ``[1 - p, p]``.
+  with target ``[1 - p, p]`` (P(yes) is clamped to [0, 1]).
 * ``kind == "score"``: 2-9 ordered levels (free text); ``target`` is a distribution over
   the levels. Order is kept (no option permutation); ordinal RPS applies.
 * ``kind == "choice"``: 2-32 free-text options (``criteria``); ``target`` is a
@@ -65,16 +65,37 @@ def prompt(kind, state, question, options, labels=CHOICE_LABELS):
 
 
 def _as_list(value, cast, rid, field):
-    """Normalise a criteria/target cell (list / dict / JSON string) into a Python list."""
+    """Normalise a criteria/target cell (list / dict / JSON string) into a Python list.
+
+    The parquet may store ``criteria``/``target`` as list columns, python-literal or
+    JSON strings (numpy reprs without commas are tokenised as a fallback).
+    """
+    import ast
+    import re
+
     import numpy as np
 
+    if value is None:
+        raise ValueError(f"row {rid}: {field} is null")
     if isinstance(value, dict):
         value = list(value.values())
     elif isinstance(value, str):
+        text = value.strip()
+        obj = None
         try:
-            obj = json.loads(value)
-        except (ValueError, TypeError) as exc:
-            raise ValueError(f"row {rid}: {field} is not valid JSON: {value[:80]!r}") from exc
+            obj = json.loads(text)
+        except (ValueError, TypeError):
+            if "," in text or text.strip("[] \t\n") == "":
+                try:
+                    obj = ast.literal_eval(text)
+                except (ValueError, SyntaxError):
+                    obj = None
+            if obj is None:
+                inner = text[1:-1] if text.startswith("[") and text.endswith("]") else text
+                inner = re.sub(r"np\.float64\(([^)]*)\)", r"\1", inner)
+                inner = re.sub(r"dtype=object", "", inner).strip()
+                inner = inner.replace(",", " ")
+                obj = [tok.strip().strip("'\"") for tok in inner.split() if tok.strip()]
         if isinstance(obj, dict):
             obj = list(obj.values())
         value = obj
@@ -85,11 +106,34 @@ def _as_list(value, cast, rid, field):
     return [cast(x) for x in value]
 
 
+def _normalise_target(target, rid, kind):
+    """Validate and normalise a target distribution.
+
+    The updated corpus stores choice/score distributions whose sum may deviate
+    from 1 by rounding (observed sums in [0.95, 1.05]); they are clamped to be
+    non-negative and renormalised. ``noul`` keeps a single P(yes) clamped to
+    [0, 1] and is expanded to ``[1 - p, p]`` by the caller.
+    """
+    target = [float(x) for x in target]
+    if kind == "noul":
+        if len(target) != 1:
+            raise ValueError(f"noul row {rid}: expect 1 target value, got {len(target)}")
+        return target
+    if any(x < 0 for x in target):
+        raise ValueError(f"{kind} row {rid}: negative target values {target}")
+    total = sum(target)
+    if total <= 0:
+        raise ValueError(f"{kind} row {rid}: target distribution sums to {total}")
+    return [x / total for x in target]
+
+
 def load_vqa_rows(parquet_path, root=None, limit=None, seed=None):
     """Load the VQA-Decision parquet into normalised JEV training rows.
 
     Returns a list of dicts with keys
-    ``id/kind/state/question/options/target/weight/lang/source/domain/image``.
+    ``id/kind/state/image/question/options/target/weight/lang/source/domain/version``.
+    The loader validates all rows (option counts, target shapes, image existence)
+    and normalises targets for choice/score rows and noul P(yes) to ``[1-p, p]``.
     """
     import os
 
@@ -101,31 +145,34 @@ def load_vqa_rows(parquet_path, root=None, limit=None, seed=None):
         rows = random.Random(seed or 0).sample(rows, limit)
     out = []
     for row in rows:
+        rid = row["id"]
         kind = row["kind"]
-        criteria = _as_list(row["criteria"], str, row["id"], "criteria")
-        target = _as_list(row["target"], float, row["id"], "target")
+        criteria = _as_list(row["criteria"], str, rid, "criteria")
+        target = _as_list(row["target"], float, rid, "target")
         if kind == "noul":
-            if len(criteria) != 2 or len(target) != 1:
-                raise ValueError(f"noul row {row['id']}: expect 2 criteria and 1 target value")
-            p = min(max(target[0], 0.0), 1.0)
+            if len(criteria) != 2:
+                raise ValueError(f"noul row {rid}: expect 2 criteria, got {len(criteria)}")
+            p = min(max(_normalise_target(target, rid, kind)[0], 0.0), 1.0)
             options, target = ["false", "true"], [1.0 - p, p]
         elif kind in ("score", "choice"):
             max_n = MAX_SCORE_LEVELS if kind == "score" else MAX_CHOICE_OPTIONS
             if not 2 <= len(criteria) <= max_n:
-                raise ValueError(f"{kind} row {row['id']}: {len(criteria)} options out of range (2..{max_n})")
+                raise ValueError(f"{kind} row {rid}: {len(criteria)} options out of range (2..{max_n})")
             if len(target) != len(criteria):
-                raise ValueError(f"{kind} row {row['id']}: target/criteria length mismatch")
-            options = criteria
+                raise ValueError(f"{kind} row {rid}: target/criteria length mismatch")
+            options, target = criteria, _normalise_target(target, rid, kind)
         else:
-            raise ValueError(f"unknown kind {kind!r} in row {row['id']}")
-        image = os.path.join(root, row["state"])
+            raise ValueError(f"unknown kind {kind!r} in row {rid}")
+        state = row["state"]
+        image = state if os.path.isabs(state) else os.path.join(root, state)
         if not os.path.exists(image):
-            raise FileNotFoundError(f"row {row['id']}: image not found: {image}")
+            raise FileNotFoundError(f"row {rid}: image not found: {image}")
         out.append({
-            "id": row["id"], "kind": kind, "state": row["state"], "image": image,
+            "id": rid, "kind": kind, "state": state, "image": image,
             "question": row["question"], "options": options, "target": target,
-            "weight": float(row.get("weight", 1.0)), "lang": row.get("lang", ""),
+            "weight": float(row.get("weight", 1.0) or 1.0), "lang": row.get("lang", ""),
             "source": row.get("source", ""), "domain": row.get("source", ""),
+            "version": row.get("version", ""),
         })
     return out
 

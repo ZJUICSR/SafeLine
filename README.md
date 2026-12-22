@@ -205,7 +205,7 @@ Default dataset: `/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet` (overr
 | `question` | string | question text |
 | `criteria` | list/dict/JSON string | option or level texts |
 | `target` | list/float/JSON string | target distribution; `noul` uses a single P(yes) |
-| `source` / `lang` | string | optional metadata |
+| `source` / `lang` / `version` | string | optional metadata (`version` identifies corpus revision v1..v5) |
 
 Question constraints:
 

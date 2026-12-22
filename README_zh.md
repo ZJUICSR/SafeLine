@@ -199,7 +199,7 @@ pip install -e .
 | `question` | 字符串 | 问题文本 |
 | `criteria` | list/dict/JSON 字符串 | 选项或等级文本 |
 | `target` | list/float/JSON 字符串 | 目标分布；noul 单值为 P(肯定) |
-| `source` / `lang` | 字符串 | 来源与语言元数据（可选） |
+| `source` / `lang` / `version` | 字符串 | 来源、语言与数据版本（v1–v5）元数据（可选） |
 
 题型约束：
 
