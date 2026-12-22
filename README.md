@@ -20,7 +20,7 @@ English | [简体中文](README_zh.md)
 - [Features](#features)
 - [System Modules](#system-modules)
 - [Setup](#setup)
-- [Data Format](#data-format)
+- [Data](#data)
 - [Quick Start](#quick-start)
 - [Training Stages](#training-stages)
 - [Command-line Arguments](#command-line-arguments)
@@ -193,9 +193,24 @@ Optional dependency groups (`pip install -e ".[serve]"`, `".[dev]"`):
 
 ---
 
-## Data Format
+## Data
 
-Default dataset: `/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet` (override with `--data`).
+### Download
+
+The dataset is hosted on Hugging Face: <https://huggingface.co/datasets/ZJUICSR/JEV-Vision>.
+
+```bash
+# Option 1: huggingface-cli (recommended)
+huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/VQA-Decision
+
+# Option 2: git clone (requires git-lfs)
+git lfs install
+git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
+```
+
+The downloaded directory contains `train.parquet` and the `images/` folder; point `--data` (or the script variable `DATA`) to `train.parquet`.
+
+The default local dataset used below is `/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet` (override with `--data`).
 
 | Field | Type | Description |
 |---|---|---|

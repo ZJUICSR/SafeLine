@@ -20,7 +20,7 @@
 - [核心功能](#核心功能)
 - [系统模块](#系统模块)
 - [环境与安装](#环境与安装)
-- [数据格式](#数据格式)
+- [数据获取与格式](#数据获取与格式)
 - [快速开始](#快速开始)
 - [训练阶段说明](#训练阶段说明)
 - [命令行参数](#命令行参数)
@@ -187,9 +187,22 @@ pip install -e .
 
 ---
 
-## 数据格式
+## 数据获取与格式
 
-默认训练数据：`/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet`（可通过 `--data` 覆盖）。
+**数据下载**：数据集托管于 Hugging Face：<https://huggingface.co/datasets/ZJUICSR/JEV-Vision>。
+
+```bash
+# 方式一：使用 huggingface-cli（推荐）
+huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/VQA-Decision
+
+# 方式二：git clone（需要 git-lfs）
+git lfs install
+git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
+```
+
+下载后数据目录包含 `train.parquet` 与 `images/` 图片目录，训练时通过 `--data`（或脚本环境变量 `DATA`）指向 `train.parquet`。
+
+默认（本机）训练数据：`/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet`（可通过 `--data` 覆盖）。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
