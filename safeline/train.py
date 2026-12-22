@@ -124,7 +124,9 @@ def setup_data(a, log):
         val = random.Random(a.seed + 2).sample(val, a.val_n)
     repeat = a.group_size if (a.stage == "rl" and a.algo == "grpo") else 1
     steps_per_epoch = max(1, len(train) // max(1, a.batch))
-    epochs = a.epochs if a.epochs > 0 else 1.0
+    # Default epoch count: 1 for warmup/SFT and 3 for RLCD (overridden by --epochs/--steps).
+    default_epochs = 3.0 if a.stage == "rl" else 1.0
+    epochs = a.epochs if a.epochs > 0 else default_epochs
     steps = a.steps or max(1, int(round(steps_per_epoch * epochs)))
     log(f"vision rows: train {len(train)}  val {len(val)}  epochs {epochs:g}  "
         f"steps/epoch {steps_per_epoch}  steps {steps}  batch {a.batch}")

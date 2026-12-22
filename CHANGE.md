@@ -61,7 +61,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Serving inference applies the decision head's per-kind slot selection once (no duplicate slicing).
 - RL with an active frozen reference model now also runs the reference forward in the zero-weight padding branch, preventing FSDP collective mismatch when ranks have different micro-batch counts (e.g. 2-GPU GRPO).
 - Multipart asset uploads accept explicit `part` references and validate bounded sizes.
-- `safeline/data.py` loader updated for the refreshed corpus: new `version` field carried through, absolute image paths supported, null/JSON/python-literal/numpy-repr `criteria`/`target` cells parsed, and choice/score targets that deviate from unit sum by rounding (observed 0.95–1.05) are renormalised with negative values rejected.
+- `safeline/data.py` loader updated for the refreshed corpus: new `version` field carried through, absolute image paths supported, null/JSON/python-literal/numpy-repr option/target cells parsed, and choice/score targets that deviate from unit sum by rounding (observed 0.95–1.05) are renormalised with negative values rejected.
+- `safeline/data.py` accepts the renamed option column (`options`; legacy `criteria` still supported) and the new pre-normalised `noul` representation (`options=["false","true"]`, two-element `target=[1-p, p]`); legacy `noul` rows with a single P(yes) target are still expanded.
+- RLCD default epoch count is now **3** (`--epochs`/`EPOCHS` still override; warmup/SFT remain 1 epoch by default).
 
 ### Known limitations
 

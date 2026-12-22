@@ -295,7 +295,7 @@ bash scripts/run_rl.sh
 | `LOG_DIR` | `output/logs` | 日志目录 |
 | `BATCH` | `64` | 每优化步全局样本数 |
 | `MICRO_TOKENS` | `4096` | 每卡 micro-batch token 预算 |
-| `EPOCHS` / `STEPS` | `0` / `0` | 训练轮数 / 显式步数（`--steps` 优先） |
+| `EPOCHS` / `STEPS` | `0` / `0` | 训练轮数 / 显式步数（`--steps` 优先；默认轮数：warmup/SFT 为 1，RL 为 3） |
 | `LORA_R` / `LORA_ALPHA` / `LORA_DROPOUT` | `32` / `32` / `0.05` | LoRA 配置 |
 | `LR` / `HEAD_LR` | `0`（阶段默认） | backbone / 决策头学习率 |
 | `CPU_OFFLOAD` | `0` | 设为 `1` 开启 FSDP2 CPU offload |
@@ -363,7 +363,7 @@ RESUME=1 bash scripts/run_sft.sh
 | `--out` | 必填 | 输出目录（模型、history、state） |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |
 | `--mode` | 阶段决定 | `lora` / `full`（warmup 固定为 full/仅头） |
-| `--steps` / `--epochs` | `0` / `0` | 显式步数 / 训练轮数（优先级：`steps` > `epochs` > 1 epoch） |
+| `--steps` / `--epochs` | `0` / `0` | 显式步数 / 训练轮数（优先级：`steps` > `epochs` > 默认轮数：warmup/SFT 为 1，RL 为 3） |
 | `--max_steps` | `0` | 提前停止（冒烟测试） |
 | `--batch` | `64` | 每优化步全局样本数 |
 | `--micro_tokens` | `4096` | 每卡 micro-batch 真实 token 预算 |

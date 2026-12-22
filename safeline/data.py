@@ -4,13 +4,17 @@
 The corpus is a parquet table (``/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet``)
 whose rows describe an image-based decision problem:
 
-* ``kind == "noul"``: a yes/no question; ``criteria`` is a localized (yes, no) pair and
-  ``target`` is a single P(yes). Rows are canonicalised to options ``["false", "true"]``
-  with target ``[1 - p, p]`` (P(yes) is clamped to [0, 1]).
+* ``kind == "noul"``: a yes/no question. Rows are normalised to options
+  ``["false", "true"]`` with a two-element target ``[1 - p, p]``. Both the new
+  schema (``options=["false","true"]``, ``target=[1-p, p]``) and the legacy
+  schema (localized yes/no pair, single P(yes) in ``target``) are accepted.
 * ``kind == "score"``: 2-9 ordered levels (free text); ``target`` is a distribution over
   the levels. Order is kept (no option permutation); ordinal RPS applies.
-* ``kind == "choice"``: 2-32 free-text options (``criteria``); ``target`` is a
-  distribution over the options. 32 options use labels ``A..Z`` + ``AA..AF``.
+* ``kind == "choice"``: 2-32 free-text options; ``target`` is a distribution over
+  the options. 32 options use labels ``A..Z`` + ``AA..AF``.
+
+The option text column is named ``options`` in the refreshed corpus (``criteria``
+in older exports); both are accepted.
 
 ``state`` is an image path relative to the parquet directory. Every row is rendered as a
 JEV bare-v1 prompt where the state slot holds the family-specific image placeholder
@@ -109,16 +113,12 @@ def _as_list(value, cast, rid, field):
 def _normalise_target(target, rid, kind):
     """Validate and normalise a target distribution.
 
-    The updated corpus stores choice/score distributions whose sum may deviate
-    from 1 by rounding (observed sums in [0.95, 1.05]); they are clamped to be
-    non-negative and renormalised. ``noul`` keeps a single P(yes) clamped to
-    [0, 1] and is expanded to ``[1 - p, p]`` by the caller.
+    The updated corpus stores distributions whose sum may deviate from 1 by
+    rounding (observed sums in [0.95, 1.05]); they are rejected if negative and
+    renormalised. Legacy ``noul`` rows with a single P(yes) are expanded to
+    ``[1 - p, p]`` by the caller before this function is used.
     """
     target = [float(x) for x in target]
-    if kind == "noul":
-        if len(target) != 1:
-            raise ValueError(f"noul row {rid}: expect 1 target value, got {len(target)}")
-        return target
     if any(x < 0 for x in target):
         raise ValueError(f"{kind} row {rid}: negative target values {target}")
     total = sum(target)
@@ -147,20 +147,28 @@ def load_vqa_rows(parquet_path, root=None, limit=None, seed=None):
     for row in rows:
         rid = row["id"]
         kind = row["kind"]
-        criteria = _as_list(row["criteria"], str, rid, "criteria")
+        raw_options = row["options"] if "options" in row and row["options"] is not None else row.get("criteria")
+        raw_options = _as_list(raw_options, str, rid, "options")
         target = _as_list(row["target"], float, rid, "target")
         if kind == "noul":
-            if len(criteria) != 2:
-                raise ValueError(f"noul row {rid}: expect 2 criteria, got {len(criteria)}")
-            p = min(max(_normalise_target(target, rid, kind)[0], 0.0), 1.0)
-            options, target = ["false", "true"], [1.0 - p, p]
+            if len(raw_options) != 2:
+                raise ValueError(f"noul row {rid}: expect 2 options, got {len(raw_options)}")
+            if len(target) == 1:
+                # Legacy schema: single P(yes) value.
+                p = min(max(float(target[0]), 0.0), 1.0)
+                target = [1.0 - p, p]
+            elif len(target) == 2:
+                target = _normalise_target(target, rid, kind)
+            else:
+                raise ValueError(f"noul row {rid}: expect 1 or 2 target values, got {len(target)}")
+            options = ["false", "true"]
         elif kind in ("score", "choice"):
             max_n = MAX_SCORE_LEVELS if kind == "score" else MAX_CHOICE_OPTIONS
-            if not 2 <= len(criteria) <= max_n:
-                raise ValueError(f"{kind} row {rid}: {len(criteria)} options out of range (2..{max_n})")
-            if len(target) != len(criteria):
-                raise ValueError(f"{kind} row {rid}: target/criteria length mismatch")
-            options, target = criteria, _normalise_target(target, rid, kind)
+            if not 2 <= len(raw_options) <= max_n:
+                raise ValueError(f"{kind} row {rid}: {len(raw_options)} options out of range (2..{max_n})")
+            if len(target) != len(raw_options):
+                raise ValueError(f"{kind} row {rid}: target/options length mismatch")
+            options, target = raw_options, _normalise_target(target, rid, kind)
         else:
             raise ValueError(f"unknown kind {kind!r} in row {rid}")
         state = row["state"]

@@ -303,7 +303,7 @@ Common script environment variables:
 | `LOG_DIR` | `output/logs` | log directory |
 | `BATCH` | `64` | global rows per optimizer step |
 | `MICRO_TOKENS` | `4096` | real token budget per micro-batch per GPU |
-| `EPOCHS` / `STEPS` | `0` / `0` | epochs / explicit steps (`--steps` takes precedence) |
+| `EPOCHS` / `STEPS` | `0` / `0` | epochs / explicit steps (`--steps` takes precedence; default epochs: 1 for warmup/SFT, 3 for RL) |
 | `LORA_R` / `LORA_ALPHA` / `LORA_DROPOUT` | `32` / `32` / `0.05` | LoRA configuration |
 | `LR` / `HEAD_LR` | `0` (stage default) | backbone / head learning rate |
 | `CPU_OFFLOAD` | `0` | set to `1` to enable FSDP2 CPU offload |
@@ -371,7 +371,7 @@ Main `safeline/train.py` arguments:
 | `--out` | required | output directory (models, history, state) |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |
 | `--mode` | stage-dependent | `lora` / `full` (warmup is always head-only) |
-| `--steps` / `--epochs` | `0` / `0` | explicit steps / epochs (priority: `steps` > `epochs` > 1 epoch) |
+| `--steps` / `--epochs` | `0` / `0` | explicit steps / epochs (priority: `steps` > `epochs` > default epochs: 1 for warmup/SFT, 3 for RL) |
 | `--max_steps` | `0` | early stop (smoke tests) |
 | `--batch` | `64` | global rows per optimizer step |
 | `--micro_tokens` | `4096` | real token budget per micro-batch per GPU |
