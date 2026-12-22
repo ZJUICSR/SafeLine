@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "safeline"
+version = "1.0.0"
+description = "Multi-family multimodal System-1 decision model training and inference framework"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+authors = [{name = "The safeline Authors"}]
+keywords = ["multimodal", "decision", "jev", "lora", "rlcd", "fsdp2", "llm", "vlm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "torch>=2.6",
+    "transformers>=5.17,<6",
+    "peft>=0.21",
+    "accelerate>=1.0",
+    "numpy",
+    "safetensors>=0.4",
+    "huggingface-hub>=0.33",
+    "scikit-learn",
+    "datasets",
+    "pandas",
+    "pyarrow",
+    "pillow>=10",
+    "torchvision",
+]
+
+[project.optional-dependencies]
+serve = [
+    "fastapi>=0.110",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+]
+qwen = [
+    "flash-linear-attention>=0.5.2",
+    "tiktoken",
+]
+dev = [
+    "pytest",
+    "ruff",
+]
+all = [
+    "fastapi>=0.110",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "flash-linear-attention>=0.5.2",
+    "tiktoken",
+    "pytest",
+    "ruff",
+]
+
+[project.urls]
+Changelog = "CHANGE.md"
+
+[tool.setuptools.packages.find]
+include = ["safeline*"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E731", "E741", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

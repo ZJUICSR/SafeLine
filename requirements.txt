@@ -1,0 +1,24 @@
+# safeline — multi-family multimodal System-1 decision model training
+torch>=2.6
+transformers>=5.17,<6
+peft>=0.21
+accelerate>=1.0
+numpy
+safetensors>=0.4
+huggingface-hub>=0.33
+scikit-learn
+datasets
+pandas
+pyarrow
+pillow>=10
+torchvision
+# Triton kernels for Qwen3.5 Gated DeltaNet layers (recommended on CUDA)
+flash-linear-attention>=0.5.2
+# optional: Qwen4 original tokenizer dependency (compat tokenizer is used by default)
+tiktoken
+
+# Serving (safeline.serve System One HTTP server)
+fastapi>=0.110
+uvicorn>=0.30
+python-multipart>=0.0.9
+httpx>=0.27
