@@ -63,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Multipart asset uploads accept explicit `part` references and validate bounded sizes.
 - `safeline/data.py` loader updated for the refreshed corpus: new `version` field carried through, absolute image paths supported, null/JSON/python-literal/numpy-repr option/target cells parsed, and choice/score targets that deviate from unit sum by rounding (observed 0.95–1.05) are renormalised with negative values rejected.
 - `safeline/data.py` accepts the renamed option column (`options`; legacy `criteria` still supported) and the new pre-normalised `noul` representation (`options=["false","true"]`, two-element `target=[1-p, p]`); legacy `noul` rows with a single P(yes) target are still expanded.
+- `safeline/data.py` loader updated for the newest schema: image paths are read from the `file` column (with `modality` validation, e.g. `"image"`) while legacy `state` is still accepted; empty `state` values fall back to `file`; normalised rows carry both `state`/`file` and `image`.
 - RLCD default epoch count is now **3** (`--epochs`/`EPOCHS` still override; warmup/SFT remain 1 epoch by default).
 
 ### Known limitations

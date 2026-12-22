@@ -14,7 +14,10 @@ whose rows describe an image-based decision problem:
   the options. 32 options use labels ``A..Z`` + ``AA..AF``.
 
 The option text column is named ``options`` in the refreshed corpus (``criteria``
-in older exports); both are accepted.
+in older exports); both are accepted. Image paths live in the ``file`` column with
+a ``modality`` tag (e.g. ``"image"``); legacy exports store the same path in
+``state``. Every row is normalised to ``state`` (prompt state text) and ``image``
+(absolute image path), accepting either layout.
 
 ``state`` is an image path relative to the parquet directory. Every row is rendered as a
 JEV bare-v1 prompt where the state slot holds the family-specific image placeholder
@@ -171,13 +174,20 @@ def load_vqa_rows(parquet_path, root=None, limit=None, seed=None):
             options, target = raw_options, _normalise_target(target, rid, kind)
         else:
             raise ValueError(f"unknown kind {kind!r} in row {rid}")
-        state = row["state"]
-        image = state if os.path.isabs(state) else os.path.join(root, state)
+        modality = row.get("modality", "image")
+        if modality and modality != "image":
+            raise ValueError(f"row {rid}: unsupported modality {modality!r}; only 'image' is handled")
+        # New schema: ``file`` holds the image path (``state`` is empty/absent);
+        # legacy schema: the path lives in ``state``.
+        image_ref = row.get("file") or row.get("state") or ""
+        if not isinstance(image_ref, str) or not image_ref:
+            raise ValueError(f"row {rid}: missing image path (both 'file' and 'state' are empty)")
+        image = image_ref if os.path.isabs(image_ref) else os.path.join(root, image_ref)
         if not os.path.exists(image):
             raise FileNotFoundError(f"row {rid}: image not found: {image}")
         out.append({
-            "id": rid, "kind": kind, "state": state, "image": image,
-            "question": row["question"], "options": options, "target": target,
+            "id": rid, "kind": kind, "state": image_ref, "file": image_ref, "image": image,
+            "modality": modality, "question": row["question"], "options": options, "target": target,
             "weight": float(row.get("weight", 1.0) or 1.0), "lang": row.get("lang", ""),
             "source": row.get("source", ""), "domain": row.get("source", ""),
             "version": row.get("version", ""),

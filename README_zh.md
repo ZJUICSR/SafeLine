@@ -208,7 +208,7 @@ git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
 |---|---|---|
 | `id` | 标量 | 样本 ID |
 | `kind` | 字符串 | `noul` / `score` / `choice` |
-| `state` | 字符串 | 图片相对路径（相对 parquet 所在目录） |
+| `file` / `modality` / `state` | 字符串 | 图片路径（新版用 `file` + `modality`，如 `image`；旧版用 `state`） |
 | `question` | 字符串 | 问题文本 |
 | `criteria` | list/dict/JSON 字符串 | 选项或等级文本 |
 | `target` | list/float/JSON 字符串 | 目标分布；noul 单值为 P(肯定) |

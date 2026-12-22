@@ -216,7 +216,7 @@ The default local dataset used below is `/hub/datasets/image/ZJUICSR/VQA-Decisio
 |---|---|---|
 | `id` | scalar | sample id |
 | `kind` | string | `noul` / `score` / `choice` |
-| `state` | string | image path relative to the parquet directory |
+| `file` / `modality` / `state` | string | image path (`file`, with `modality` e.g. `image`; older exports use `state`) |
 | `question` | string | question text |
 | `criteria` | list/dict/JSON string | option or level texts |
 | `target` | list/float/JSON string | target distribution; `noul` uses a single P(yes) |
