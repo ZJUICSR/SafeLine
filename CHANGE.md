@@ -42,6 +42,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- RLCD tuning (P1/P2/P3):
+  - GRPO advantage now uses raw group-centred rewards `g - mean(g)` (no per-group std rescaling; `normalize=True` retains the old behaviour), preserving reward-difference magnitudes; GRPO default `--group_size` raised from 2 to 4;
+  - RL defaults regularised: LoRA lr `1e-5` / head lr `2e-5`, `--sft_w` default `0.5`, script default `KL_W=0.2`; `sft_anchor` now includes `rps_w * RPS(score)` on score rows;
+  - `scripts/chain_9b_to_27b.sh` RL stages updated to `GROUP_SIZE=4 REWARD=brier KL_W=0.2 SFT_W=0.5 LR=1e-5 HEAD_LR=2e-5`;
+
 - Project renamed from `train-jev` to `safeline`; all imports, commands and documentation updated.
 - Removed unrelated historical files (`docs/`, `data/`, `examples/`, `reports/`, `CHANGELOG.md`, `CONTRIBUTING.md`, `README_EN.md`, legacy serve/evaluate/assets modules, old scripts and tests).
 - `safeline/modeling.py` was split into the `safeline/modeling/` package (protocol, encoder mixin, FSDP mixin, weight mixin, base, families, checkpoint, utils) with inheritance `SafelineFamily(MultimodalEncodingMixin, FSDPShardingMixin, WeightLoadingMixin)` and `Gemma4UnifiedFamily(Gemma4Family)`.

@@ -223,8 +223,8 @@ git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
 划分与增强：
 
 - 按图片划分 train/val（`--val_images` 张图、`--val_n` 条上限），避免同图题目泄漏；
-- 训练按题型分层采样，采样种子由 step 决定，多卡可复现；
-- choice 默认 30% 概率做选项顺序置换（`--perm`），target 同步重排。
+- 训练按 epoch 做题型分层无放回打乱（各题型轮转交错），随机种子由 epoch 决定，多卡可复现；
+- choice 默认 50% 概率做选项顺序置换（`--perm`），target 同步重排。
 
 ---
 
@@ -274,8 +274,8 @@ GPUS=0,1 MODE=full BASE=/hub/models/Qwen/Qwen3.8-27B/Qwen/Qwen3___8-27B \
 GPUS=0,1 \
 BASE=/hub/models/Qwen/Qwen3.5-9B \
 MODE=lora INIT=output/models/sft/best \
-ALGO=grpo GROUP_SIZE=2 REWARD=brier KL_W=0.05 SFT_W=0.1 \
-EPOCHS=2 LR=2e-5 HEAD_LR=5e-5 \
+ALGO=grpo GROUP_SIZE=4 REWARD=brier KL_W=0.2 SFT_W=0.5 \
+EPOCHS=2 LR=1e-5 HEAD_LR=2e-5 \
 BATCH=128 MICRO_TOKENS=4096 MAX_LEN=4096 \
 MAX_PIXELS=131072 IMAGE_TOKENS=128 \
 EVAL_EVERY=500 WORKERS=16 \
@@ -328,15 +328,15 @@ torchrun --nproc_per_node 2 -m safeline.train \
 ### sft
 
 - backbone（LoRA adapter 或全量参数）+ 决策头联合训练；
-- 默认学习率：LoRA backbone `1e-4`、head `2e-4`；full backbone `2e-5`、head `2e-4`；
+- 默认学习率：LoRA backbone `1e-4`、head `2e-4`；full backbone `2e-5`、head `2e-4`；RL LoRA backbone `1e-5`、head `2e-5`；
 - 3% 线性 warmup + cosine 衰减到 0.02×；
 - 默认 `rps_w=0.5`，可选 `brier_w`（仅 full 模式支持）。
 
 ### rl（RLCD）
 
 - 从决策头分布采样决策 `a ~ π`，用严格恰当评分规则（默认 Brier，另有 `log` / `spherical`）计算奖励；
-- 优势估计：`grpo`（组内标准化，`--group_size` 为每题采样数）或 `reinforce`（批均值基线）；
-- 损失：策略梯度 `-E[A·log π(a)]` + `sft_w·KL(teacher‖π)` + `kl_w·KL(π‖ref)`；
+- 优势估计：`grpo`（组内中心化 `g − mean(g)`，不做标准差缩放以保留奖励差异幅度，`--group_size` 为每题采样数）或 `reinforce`（批均值基线）；
+- 损失：策略梯度 `-E[A·log π(a)]` + `sft_w·(KL(teacher‖π) + rps_w·RPS(score))` + `kl_w·KL(π‖ref)`；
 - `--kl_w > 0` 时额外构建冻结参考模型（LoRA 模式下为 base + 冻结 adapter）；
 - GRPO 校验 `--batch % (world * group_size) == 0`。
 
@@ -373,13 +373,14 @@ RESUME=1 bash scripts/run_sft.sh
 | `--lora_r` / `--lora_alpha` / `--lora_dropout` | `32` / `32` / `0.05` | LoRA 配置（`target_modules="all-linear"`） |
 | `--lr` / `--head_lr` | `0` | backbone / 决策头学习率（0 用阶段默认） |
 | `--rps_w` / `--brier_w` | `0.5` / `0.0` | 有序 RPS 权重 / Brier 辅助损失权重 |
-| `--perm` | `0.3` | choice 选项置换增强概率 |
+| `--perm` | `0.5` | choice 选项置换增强概率 |
+| `--clip_grad` | `5.0` | 全局梯度范数裁剪阈值（`<=0` 关闭裁剪） |
 | `--reward` | `brier` | RL 恰当评分：`brier` / `log` / `spherical` |
 | `--algo` | `grpo` | `grpo` / `reinforce` |
-| `--group_size` | `2` | GRPO 每题采样数 |
-| `--kl_w` / `--sft_w` | `0.0` / `0.1` | 参考 KL 权重 / SFT 锚定权重 |
+| `--group_size` | `4` | GRPO 每题采样数 |
+| `--kl_w` / `--sft_w` | `0.0` / `0.5` | 参考 KL 权重 / SFT 锚定权重（脚本默认 `KL_W=0.2`） |
 | `--eval_every` | `100` | 验证频率（步） |
-| `--val_images` / `--val_n` | `40` / `120` | 验证图片数 / 验证样本上限 |
+| `--val_images` / `--val_n` | `100` / `300` | 验证图片数 / 验证样本上限 |
 | `--seed` | `0` | 全局随机种子 |
 | `--no_gc` | 关闭 | 禁用 gradient checkpointing |
 | `--cpu_offload` | 关闭 | FSDP2 CPU offload |
@@ -490,7 +491,7 @@ bash scripts/query.sh http://host:20190 /path/to/photo.jpg
 .venv/bin/python -m safeline.eval \
   --base /hub/models/Qwen/Qwen3.5-9B \
   --ckpt output/models/qwen3.5-9b-sft/best \
-  --val_images 40 --val_n 120 \
+  --val_images 100 --val_n 300 \
   --image_tokens 128 --max_pixels 131072 \
   --out output/eval.json
 ```

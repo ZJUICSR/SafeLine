@@ -2,7 +2,7 @@
 # Stage 3: RLCD reinforcement learning of backbone + decision head.
 #
 #   MODE=lora INIT=output/models/sft/best BASE=/hub/models/Qwen/Qwen3.5-4B bash scripts/run_rl.sh
-#   MODE=full ALGO=grpo GROUP_SIZE=4 KL_W=0.05 INIT=output/models/sft/best bash scripts/run_rl.sh
+#   MODE=full ALGO=grpo GROUP_SIZE=4 KL_W=0.2 SFT_W=0.5 INIT=output/models/sft/best bash scripts/run_rl.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,9 +18,9 @@ OUT=${OUT:-output/models/$NAME}
 LOG_DIR=${LOG_DIR:-output/logs}
 REWARD=${REWARD:-brier}
 ALGO=${ALGO:-grpo}
-GROUP_SIZE=${GROUP_SIZE:-2}
-KL_W=${KL_W:-0.0}
-SFT_W=${SFT_W:-0.1}
+GROUP_SIZE=${GROUP_SIZE:-4}
+KL_W=${KL_W:-0.2}
+SFT_W=${SFT_W:-0.5}
 STEPS=${STEPS:-0}
 EPOCHS=${EPOCHS:-0}
 MAX_STEPS=${MAX_STEPS:-0}
@@ -34,9 +34,11 @@ LORA_ALPHA=${LORA_ALPHA:-32}
 LORA_DROPOUT=${LORA_DROPOUT:-0.05}
 LR=${LR:-0}
 HEAD_LR=${HEAD_LR:-0}
+PERM=${PERM:-0.5}
+CLIP_GRAD=${CLIP_GRAD:-5}
 EVAL_EVERY=${EVAL_EVERY:-100}
-VAL_IMAGES=${VAL_IMAGES:-40}
-VAL_N=${VAL_N:-120}
+VAL_IMAGES=${VAL_IMAGES:-100}
+VAL_N=${VAL_N:-300}
 SAVE_STATE_EVERY=${SAVE_STATE_EVERY:-100}
 MASTER_PORT=${MASTER_PORT:-29830}
 SEED=${SEED:-0}
@@ -68,8 +70,8 @@ CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 PYTORCH_CUDA_ALLOC_CONF=expandable
     -m safeline.train \
     --base "$BASE" --data "$DATA" --init "$INIT" --out "$OUT" --stage rl --mode "$MODE" \
     --reward "$REWARD" --algo "$ALGO" --group_size "$GROUP_SIZE" \
-    --kl_w "$KL_W" --sft_w "$SFT_W" --perm 0.3 \
-    --lora_r "$LORA_R" --lora_alpha "$LORA_ALPHA" --lora_dropout "$LORA_DROPOUT" \
+    --kl_w "$KL_W" --sft_w "$SFT_W" --perm "$PERM" \
+    --clip_grad "$CLIP_GRAD" --lora_r "$LORA_R" --lora_alpha "$LORA_ALPHA" --lora_dropout "$LORA_DROPOUT" \
     --lr "$LR" --head_lr "$HEAD_LR" \
     --batch "$BATCH" --micro_tokens "$MICRO_TOKENS" --max_len "$MAX_LEN" \
     --max_pixels "$MAX_PIXELS" --image_tokens "$IMAGE_TOKENS" \

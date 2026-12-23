@@ -38,9 +38,20 @@ wait_for_file() {
     done
 }
 
-# 1) Wait for Qwen3.5-9B SFT to finish (started before this chain).
+# 1) Qwen3.5-9B warmup (1 epoch) -> SFT (2 epochs, LoRA r=32).
+if [[ ! -f output/models/qwen3.5-9b-warmup/last/head.pt ]]; then
+    run_stage qwen3.5-9b-warmup env GPUS="$GPUS" BASE=/hub/models/Qwen/Qwen3.5-9B DATA="$DATA" \
+        NAME=qwen3.5-9b-warmup OUT=output/models/qwen3.5-9b-warmup \
+        BATCH=128 MICRO_TOKENS=8192 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=1 \
+        EVAL_EVERY=500 VAL_IMAGES=100 VAL_N=300 HEAD_LR=2e-3 SAVE_STATE_EVERY=500 WORKERS=16 \
+        bash scripts/run_warmup.sh
+fi
 if [[ ! -f output/models/qwen3.5-9b-sft/last/head.pt ]]; then
-    wait_for_file output/models/qwen3.5-9b-sft/last/head.pt "safeline.train.*Qwen3.5-9B"
+    run_stage qwen3.5-9b-sft env GPUS="$GPUS" BASE=/hub/models/Qwen/Qwen3.5-9B DATA="$DATA" MODE=lora \
+        INIT=output/models/qwen3.5-9b-warmup/best NAME=qwen3.5-9b-sft OUT=output/models/qwen3.5-9b-sft \
+        BATCH=128 MICRO_TOKENS=4096 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=2 \
+        LR=1e-4 HEAD_LR=2e-4 EVAL_EVERY=500 VAL_IMAGES=100 VAL_N=300 SAVE_STATE_EVERY=500 WORKERS=16 \
+        bash scripts/run_sft.sh
 fi
 
 # 2) Qwen3.5-9B RLCD (3 epochs by default, LoRA r=32)
@@ -49,8 +60,8 @@ if [[ ! -f output/models/qwen3.5-9b-rl/last/head.pt ]]; then
         MODE=lora INIT=output/models/qwen3.5-9b-sft/best \
         NAME=qwen3.5-9b-rl OUT=output/models/qwen3.5-9b-rl \
         BATCH=128 MICRO_TOKENS=4096 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=3 \
-        LR=2e-5 HEAD_LR=5e-5 ALGO=grpo GROUP_SIZE=2 REWARD=brier KL_W=0.05 SFT_W=0.1 \
-        EVAL_EVERY=500 VAL_IMAGES=40 VAL_N=120 SAVE_STATE_EVERY=500 WORKERS=16 \
+        LR=1e-5 HEAD_LR=2e-5 ALGO=grpo GROUP_SIZE=4 REWARD=brier KL_W=0.2 SFT_W=0.5 \
+        EVAL_EVERY=500 VAL_IMAGES=100 VAL_N=300 SAVE_STATE_EVERY=500 WORKERS=16 \
         bash scripts/run_rl.sh
 fi
 
@@ -71,18 +82,18 @@ fi
 run_stage qwen3.8-27b-warmup env GPUS="$GPUS" BASE="$BASE_27B" DATA="$DATA" \
     NAME=qwen3.8-27b-warmup OUT=output/models/qwen3.8-27b-warmup \
     BATCH=64 MICRO_TOKENS=4096 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=1 \
-    EVAL_EVERY=250 VAL_IMAGES=40 VAL_N=120 HEAD_LR=2e-3 SAVE_STATE_EVERY=250 WORKERS=16 \
+    EVAL_EVERY=250 VAL_IMAGES=100 VAL_N=300 HEAD_LR=2e-3 SAVE_STATE_EVERY=250 WORKERS=16 \
     bash scripts/run_warmup.sh
 
 run_stage qwen3.8-27b-sft env GPUS="$GPUS" BASE="$BASE_27B" DATA="$DATA" MODE=lora \
     INIT=output/models/qwen3.8-27b-warmup/best NAME=qwen3.8-27b-sft OUT=output/models/qwen3.8-27b-sft \
     BATCH=64 MICRO_TOKENS=4096 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=2 \
-    LR=1e-4 HEAD_LR=2e-4 EVAL_EVERY=500 VAL_IMAGES=40 VAL_N=120 SAVE_STATE_EVERY=500 WORKERS=16 \
+    LR=1e-4 HEAD_LR=2e-4 EVAL_EVERY=500 VAL_IMAGES=100 VAL_N=300 SAVE_STATE_EVERY=500 WORKERS=16 \
     bash scripts/run_sft.sh
 
 run_stage qwen3.8-27b-rl env GPUS="$GPUS" BASE="$BASE_27B" DATA="$DATA" MODE=lora \
     INIT=output/models/qwen3.8-27b-sft/best NAME=qwen3.8-27b-rl OUT=output/models/qwen3.8-27b-rl \
     BATCH=64 MICRO_TOKENS=4096 MAX_LEN=4096 MAX_PIXELS=131072 IMAGE_TOKENS=128 EPOCHS=3 \
-    LR=2e-5 HEAD_LR=5e-5 ALGO=grpo GROUP_SIZE=2 REWARD=brier KL_W=0.05 SFT_W=0.1 \
-    EVAL_EVERY=500 VAL_IMAGES=40 VAL_N=120 SAVE_STATE_EVERY=500 WORKERS=16 \
+    LR=1e-5 HEAD_LR=2e-5 ALGO=grpo GROUP_SIZE=4 REWARD=brier KL_W=0.2 SFT_W=0.5 \
+    EVAL_EVERY=500 VAL_IMAGES=100 VAL_N=300 SAVE_STATE_EVERY=500 WORKERS=16 \
     bash scripts/run_rl.sh

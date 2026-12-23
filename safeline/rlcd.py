@@ -23,6 +23,8 @@ Reward variants (``--reward``):
 import torch
 import torch.nn.functional as F
 
+from safeline.data import RANGES
+
 REWARDS = ("log", "brier", "spherical")
 
 
@@ -57,10 +59,13 @@ def sample_decisions(p, generator=None):
     return torch.multinomial(p.clamp_min(1e-12), 1, generator=generator).squeeze(1)
 
 
-def group_advantage(reward, group_size):
-    """GRPO group-relative advantage: standardise rewards inside each group of ``group_size`` rows.
+def group_advantage(reward, group_size, normalize=False):
+    """GRPO group-relative advantage: centre rewards inside each group of ``group_size`` rows.
 
     Rows must be laid out with the repeated samples of one question contiguous.
+    Raw centred advantages ``g - mean(g)`` preserve reward-difference magnitudes;
+    ``normalize=True`` optionally rescales each group by its standard deviation
+    (which turns tiny group differences into +/-1 when ``group_size == 2``).
     A group with identical rewards gets zero advantage and contributes no gradient.
     """
     B = reward.shape[0]
@@ -68,8 +73,10 @@ def group_advantage(reward, group_size):
         raise ValueError(f"batch {B} not divisible by group_size {group_size}")
     g = reward.view(-1, group_size)
     mean = g.mean(-1, keepdim=True)
-    std = g.std(-1, keepdim=True, unbiased=False)
-    adv = (g - mean) / (std + 1e-6)
+    adv = g - mean
+    if normalize:
+        std = g.std(-1, keepdim=True, unbiased=False)
+        adv = adv / (std + 1e-6)
     return adv.reshape(B)
 
 
@@ -97,14 +104,27 @@ def kl_to_ref(p, ref_p, lo, n):
     return ((p * (lp - lref)) * valid).sum(-1)
 
 
-def sft_anchor(p, t, lo, n):
-    """SFT anchor ``KL(teacher || pi)`` over valid slots. -> ``[B]``."""
+def sft_anchor(p, t, lo, n, rps_w=0.0, score_range=None):
+    """SFT anchor ``KL(teacher || pi) + rps_w * RPS(score)`` over valid slots. -> ``[B]``.
+
+    The ordinal ranked probability score is added only on ``score`` rows (slots
+    starting at the score range lower bound), matching the supervised SFT loss.
+    """
     S = p.shape[1]
     slot = torch.arange(S, device=p.device)
     valid = (slot >= lo[:, None]) & (slot < (lo + n)[:, None])
     lp = p.clamp_min(1e-12).log()
     lt = t.clamp_min(1e-12).log()
-    return ((t * (lt - lp)) * valid).sum(-1)
+    anchor = ((t * (lt - lp)) * valid).sum(-1)
+    if rps_w:
+        a, b = RANGES["score"] if score_range is None else score_range
+        p_s, t_s = p[:, a:b], t[:, a:b]
+        cp, ct = torch.cumsum(p_s, -1), torch.cumsum(t_s, -1)
+        level = (torch.arange(b - a, device=p.device) < (n - 1)[:, None]).float()
+        rps = (((cp - ct) ** 2) * level).sum(-1) / (n - 1).clamp_min(1)
+        is_score = (lo == a).float()
+        anchor = anchor + rps_w * rps * is_score
+    return anchor
 
 
 def expected_calibration_error(conf, correct, bins=10):

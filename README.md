@@ -231,8 +231,8 @@ Question constraints:
 Splits and augmentation:
 
 - Image-disjoint train/val split (`--val_images`, capped by `--val_n`) to avoid leakage;
-- Kind-stratified sampling seeded by the step for reproducible multi-rank batches;
-- Choice options are permuted with probability `--perm` (30% by default) with the target reordered accordingly.
+- Epoch-level kind-stratified shuffling without replacement (round-robin interleaving of kinds) seeded by the epoch for reproducible multi-rank batches;
+- Choice options are permuted with probability `--perm` (50% by default) with the target reordered accordingly.
 
 ---
 
@@ -282,8 +282,8 @@ GPUS=0,1 MODE=full BASE=/hub/models/Qwen/Qwen3.8-27B/Qwen/Qwen3___8-27B \
 GPUS=0,1 \
 BASE=/hub/models/Qwen/Qwen3.5-9B \
 MODE=lora INIT=output/models/sft/best \
-ALGO=grpo GROUP_SIZE=2 REWARD=brier KL_W=0.05 SFT_W=0.1 \
-EPOCHS=2 LR=2e-5 HEAD_LR=5e-5 \
+ALGO=grpo GROUP_SIZE=4 REWARD=brier KL_W=0.2 SFT_W=0.5 \
+EPOCHS=2 LR=1e-5 HEAD_LR=2e-5 \
 BATCH=128 MICRO_TOKENS=4096 MAX_LEN=4096 \
 MAX_PIXELS=131072 IMAGE_TOKENS=128 \
 EVAL_EVERY=500 WORKERS=16 \
@@ -336,15 +336,15 @@ torchrun --nproc_per_node 2 -m safeline.train \
 ### sft
 
 - Backbone (LoRA adapters or all parameters) and decision head are trained jointly;
-- Default learning rates: LoRA backbone `1e-4`, head `2e-4`; full backbone `2e-5`, head `2e-4`;
+- Default learning rates: LoRA backbone `1e-4`, head `2e-4`; full backbone `2e-5`, head `2e-4`; RL LoRA backbone `1e-5`, head `2e-5`;
 - 3% linear warm-up then cosine decay to 0.02×;
 - Default `rps_w=0.5`; optional `brier_w` (full mode only).
 
 ### rl (RLCD)
 
 - Decisions are sampled `a ~ π` from the head and scored with a strictly proper scoring rule (Brier default; `log` / `spherical` also available);
-- Advantages: `grpo` (per-group standardisation, `--group_size` samples per question) or `reinforce` (batch-mean baseline);
-- Loss: policy gradient `-E[A·log π(a)]` + `sft_w·KL(teacher‖π)` + `kl_w·KL(π‖ref)`;
+- Advantages: `grpo` (per-group centred `g − mean(g)`, no std rescaling so reward-difference magnitudes are preserved, `--group_size` samples per question) or `reinforce` (batch-mean baseline);
+- Loss: policy gradient `-E[A·log π(a)]` + `sft_w·(KL(teacher‖π) + rps_w·RPS(score))` + `kl_w·KL(π‖ref)`;
 - `--kl_w > 0` builds a frozen reference model (base + frozen adapter in LoRA mode);
 - GRPO requires `--batch % (world * group_size) == 0`.
 
@@ -381,13 +381,14 @@ Main `safeline/train.py` arguments:
 | `--lora_r` / `--lora_alpha` / `--lora_dropout` | `32` / `32` / `0.05` | LoRA config (`target_modules="all-linear"`) |
 | `--lr` / `--head_lr` | `0` | backbone / head learning rate (0 = stage default) |
 | `--rps_w` / `--brier_w` | `0.5` / `0.0` | ordinal RPS weight / Brier auxiliary weight |
-| `--perm` | `0.3` | choice permutation augmentation probability |
+| `--perm` | `0.5` | choice permutation augmentation probability |
+| `--clip_grad` | `5.0` | global gradient-norm clip threshold (`<=0` disables clipping) |
 | `--reward` | `brier` | RL proper score: `brier` / `log` / `spherical` |
 | `--algo` | `grpo` | `grpo` / `reinforce` |
-| `--group_size` | `2` | GRPO samples per question |
-| `--kl_w` / `--sft_w` | `0.0` / `0.1` | reference KL weight / SFT anchor weight |
+| `--group_size` | `4` | GRPO samples per question |
+| `--kl_w` / `--sft_w` | `0.0` / `0.5` | reference KL weight / SFT anchor weight (script default `KL_W=0.2`) |
 | `--eval_every` | `100` | evaluation frequency (steps) |
-| `--val_images` / `--val_n` | `40` / `120` | validation image count / row cap |
+| `--val_images` / `--val_n` | `100` / `300` | validation image count / row cap |
 | `--seed` | `0` | global random seed |
 | `--no_gc` | off | disable gradient checkpointing |
 | `--cpu_offload` | off | FSDP2 CPU offload |
@@ -498,7 +499,7 @@ Example request (`POST /v1/systemone`):
 .venv/bin/python -m safeline.eval \
   --base /hub/models/Qwen/Qwen3.5-9B \
   --ckpt output/models/qwen3.5-9b-sft/best \
-  --val_images 40 --val_n 120 \
+  --val_images 100 --val_n 300 \
   --image_tokens 128 --max_pixels 131072 \
   --out output/eval.json
 ```

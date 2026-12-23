@@ -95,16 +95,19 @@ def parse_args(argv=None):
     ap.add_argument("--head_lr", type=float, default=0.0, help="decision head learning rate (0 = stage default)")
     ap.add_argument("--rps_w", type=float, default=0.5, help="ordinal RPS weight for score rows")
     ap.add_argument("--brier_w", type=float, default=0.0, help="optional Brier supervised loss weight")
-    ap.add_argument("--perm", type=float, default=0.3, help="probability of permuting choice options")
+    ap.add_argument("--perm", type=float, default=0.5, help="probability of permuting choice options")
+    ap.add_argument("--clip_grad", type=float, default=5.0,
+                    help="global gradient-norm clip threshold (<=0 disables clipping)")
     ap.add_argument("--reward", default="brier", choices=REWARDS, help="RL proper-scoring reward")
     ap.add_argument("--algo", default="grpo", choices=["grpo", "reinforce"])
-    ap.add_argument("--group_size", type=int, default=2, help="GRPO samples per question")
+    ap.add_argument("--group_size", type=int, default=4, help="GRPO samples per question")
     ap.add_argument("--kl_w", type=float, default=0.0,
                     help="KL-to-frozen-reference weight in RL (0 disables the reference model)")
-    ap.add_argument("--sft_w", type=float, default=0.1, help="SFT anchor KL(teacher||pi) weight in RL")
+    ap.add_argument("--sft_w", type=float, default=0.5,
+                    help="SFT anchor weight in RL: KL(teacher||pi) + rps_w*RPS(score)")
     ap.add_argument("--eval_every", type=int, default=100)
-    ap.add_argument("--val_images", type=int, default=40, help="number of validation images")
-    ap.add_argument("--val_n", type=int, default=120, help="maximum validation rows")
+    ap.add_argument("--val_images", type=int, default=100, help="number of validation images")
+    ap.add_argument("--val_n", type=int, default=300, help="maximum validation rows")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no_gc", action="store_true", help="disable gradient checkpointing")
     ap.add_argument("--cpu_offload", action="store_true",
@@ -136,15 +139,38 @@ def setup_data(a, log):
     by_kind = {}
     for i, r in enumerate(train):
         by_kind.setdefault(r["kind"], []).append(i)
+    orders = {}
+
+    def epoch_order(epoch):
+        """Return the deterministic, kind-stratified epoch permutation.
+
+        Each epoch shuffles every kind's rows once without replacement and
+        interleaves them round-robin, so every row is seen exactly once per
+        epoch and every batch keeps the same kind balance.
+        """
+        if epoch not in orders:
+            rng = random.Random(a.seed * 1_000_003 + epoch)
+            queues = []
+            for k in sorted(by_kind):
+                idx = list(by_kind[k])
+                rng.shuffle(idx)
+                queues.append(idx)
+            order, pos = [], [0] * len(queues)
+            total = sum(len(q) for q in queues)
+            while len(order) < total:
+                for qi, q in enumerate(queues):
+                    if pos[qi] < len(q):
+                        order.append(q[pos[qi]])
+                        pos[qi] += 1
+            orders[epoch] = order
+        return orders[epoch]
 
     def step_rows(step):
         """Return the deterministic, kind-stratified global row batch for ``step``."""
-        rng = random.Random(a.seed * 1_000_003 + step)
-        floor = a.batch // 6
-        idx = [i for k in by_kind for i in rng.sample(by_kind[k], min(floor, len(by_kind[k])))]
-        if len(idx) < a.batch:
-            idx += rng.sample(range(len(train)), a.batch - len(idx))
-        return [train[i] for i in idx]
+        epoch, offset = divmod(step, steps_per_epoch)
+        order = epoch_order(epoch)
+        start = offset * a.batch
+        return [train[i] for i in order[start: start + a.batch]]
 
     def augment(r, rng):
         """Randomly permute choice options and targets with probability ``--perm``."""
@@ -329,8 +355,8 @@ def main(argv=None):
         default_lr = 2e-5 if a.mode == "full" else 1e-4
         default_head_lr = 2e-4
     else:
-        default_lr = 5e-6 if a.mode == "full" else 2e-5
-        default_head_lr = 5e-5
+        default_lr = 5e-6 if a.mode == "full" else 1e-5
+        default_head_lr = 2e-5
     lr = a.lr or default_lr
     head_lr = a.head_lr or default_head_lr
     groups = []
@@ -361,7 +387,7 @@ def main(argv=None):
             p.grad.copy_(flat[o:o + n].view_as(p))
             o += n
 
-    def clip_grads(max_norm=1.0):
+    def clip_grads(max_norm):
         """Clip the global gradient norm over FSDP-sharded body grads and replicated head grads."""
         sq = torch.zeros((), device=dev)
         for p in body_params:
@@ -371,6 +397,8 @@ def main(argv=None):
         dist.all_reduce(sq)
         sq += sum(p.grad.float().pow(2).sum() for p in head_params)
         total = sq.sqrt()
+        if max_norm <= 0:
+            return total
         coef = float(torch.clamp(max_norm / (total + 1e-6), max=1.0))
         for p in trainable_params:
             if p.grad is not None:
@@ -482,7 +510,7 @@ def main(argv=None):
                 tok_seen += sum(e["len"] for e, _ in mb)
                 (loss / a.batch * world).backward()
             reduce_head_grads()
-            gn = clip_grads(1.0)
+            gn = clip_grads(a.clip_grad)
             opt.step()
             opt.zero_grad(set_to_none=True)
         elif a.stage == "sft":
@@ -505,7 +533,7 @@ def main(argv=None):
                     loss = head.slot_logits(h).sum() * 0.0
                 (loss / a.batch * world).backward()
             reduce_head_grads()
-            gn = clip_grads(1.0)
+            gn = clip_grads(a.clip_grad)
             opt.step()
             opt.zero_grad(set_to_none=True)
         else:
@@ -548,7 +576,8 @@ def main(argv=None):
                     adv = group_advantage(reward, a.group_size) if a.algo == "grpo" else reinforce_advantage(reward)
                     pg = policy_loss(logp_a, adv, w)
                     kl = (kl_to_ref(p, rp, lo, n) * w).mean() if rp is not None else torch.zeros((), device=dev)
-                    anchor = (sft_anchor(p, tgt, lo, n) * w).mean() if a.sft_w else torch.zeros((), device=dev)
+                    anchor = ((sft_anchor(p, tgt, lo, n, a.rps_w) * w).mean()
+                              if a.sft_w else torch.zeros((), device=dev))
                     loss = pg + a.kl_w * kl + a.sft_w * anchor
                     tot_pg += pg.detach() * len(mb)
                     tot_kl += kl.detach() * len(mb)
@@ -567,7 +596,7 @@ def main(argv=None):
                     loss = head.slot_logits(h).sum() * 0.0
                 (loss / a.batch * world).backward()
             reduce_head_grads()
-            gn = clip_grads(1.0)
+            gn = clip_grads(a.clip_grad)
             opt.step()
             opt.zero_grad(set_to_none=True)
 

@@ -26,9 +26,11 @@ MAX_LEN=${MAX_LEN:-4096}
 MAX_PIXELS=${MAX_PIXELS:-262144}
 IMAGE_TOKENS=${IMAGE_TOKENS:-0}
 HEAD_LR=${HEAD_LR:-2e-3}
+PERM=${PERM:-0.5}
+CLIP_GRAD=${CLIP_GRAD:-5}
 EVAL_EVERY=${EVAL_EVERY:-100}
-VAL_IMAGES=${VAL_IMAGES:-40}
-VAL_N=${VAL_N:-120}
+VAL_IMAGES=${VAL_IMAGES:-100}
+VAL_N=${VAL_N:-300}
 SAVE_STATE_EVERY=${SAVE_STATE_EVERY:-100}
 MASTER_PORT=${MASTER_PORT:-29810}
 SEED=${SEED:-0}
@@ -55,7 +57,7 @@ CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 PYTORCH_CUDA_ALLOC_CONF=expandable
 "$PYTHON" -m torch.distributed.run --nproc_per_node "$NPROC" --master_port "$MASTER_PORT" \
     -m safeline.train \
     --base "$BASE" --data "$DATA" --out "$OUT" --stage warmup --mode full \
-    --head_lr "$HEAD_LR" --rps_w 0.5 --perm 0.3 \
+    --head_lr "$HEAD_LR" --rps_w 0.5 --perm "$PERM" --clip_grad "$CLIP_GRAD" \
     --batch "$BATCH" --micro_tokens "$MICRO_TOKENS" --max_len "$MAX_LEN" \
     --max_pixels "$MAX_PIXELS" --image_tokens "$IMAGE_TOKENS" \
     --eval_every "$EVAL_EVERY" --val_images "$VAL_IMAGES" --val_n "$VAL_N" \

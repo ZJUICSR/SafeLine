@@ -157,9 +157,14 @@ def test_rlcd_advantages_losses_and_sampling():
     reward = torch.tensor([1.0, 2.0, 3.0, 5.0])
     adv = group_advantage(reward, 2)
     assert adv[:2].mean().abs() < 1e-6 and adv[2:].mean().abs() < 1e-6
-    # Group 2 has larger spread than group 1; both groups are standardised internally.
+    # Raw centred advantages keep reward-difference magnitudes ([-0.5, 0.5] and [-1, 1]).
     assert adv[2:].sum() == pytest.approx(0.0, abs=1e-6)
-    assert adv[0].item() == pytest.approx(-1.0, abs=1e-4)
+    assert adv[0].item() == pytest.approx(-0.5, abs=1e-4)
+    assert adv[2].item() == pytest.approx(-1.0, abs=1e-4)
+    # Optional normalisation still standardises each group to +/-1 for size-2 groups.
+    adv_n = group_advantage(reward, 2, normalize=True)
+    assert adv_n[0].item() == pytest.approx(-1.0, abs=1e-4)
+    assert adv_n[2].item() == pytest.approx(-1.0, abs=1e-4)
     assert torch.allclose(reinforce_advantage(reward).mean(), torch.tensor(0.0), atol=1e-6)
     logp = torch.tensor([-1.0, -2.0], requires_grad=True)
     loss = policy_loss(logp, torch.tensor([1.0, -1.0]))
@@ -177,4 +182,12 @@ def test_rlcd_advantages_losses_and_sampling():
     ref = torch.tensor([[0.5, 0.5] + [0.0] * 41])
     assert kl_to_ref(p2, ref, lo, n).item() > 0
     assert sft_anchor(p2, ref, lo, n).item() > 0
+    # Score rows add ordinal RPS on the score slot range; other kinds are unchanged.
+    lo_s, n_s = torch.tensor([2]), torch.tensor([3])
+    p_score = torch.tensor([[0.0, 0.0, 0.7, 0.2, 0.1] + [0.0] * 38])
+    t_score = torch.tensor([[0.0, 0.0, 0.1, 0.2, 0.7] + [0.0] * 38])
+    base_anchor = sft_anchor(p_score, t_score, lo_s, n_s).item()
+    rps_anchor = sft_anchor(p_score, t_score, lo_s, n_s, rps_w=0.5).item()
+    assert rps_anchor > base_anchor
+    assert sft_anchor(p2, ref, lo, n, rps_w=0.5).item() == sft_anchor(p2, ref, lo, n).item()
     assert expected_calibration_error(torch.tensor([0.9, 0.9]), torch.tensor([1, 0])) == pytest.approx(0.4)
