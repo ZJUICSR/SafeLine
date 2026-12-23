@@ -412,14 +412,20 @@ def main(argv=None):
         mine = list(range(rank, len(val), world))
         mbs = micro_batches([val_enc[i] for i in mine], [val[i] for i in mine], a.micro_tokens * 2)
         res = {}
-        for mb in mbs:
-            batch, idx = family.collate([e for e, _ in mb], pad, dev)
-            h = last_hidden(body, batch, idx)
-            rows_mb = [r for _, r in mb]
-            keys = [(r["id"], e["len"], tuple(e["input_ids"][:8].tolist())) for e, r in mb]
-            probs = head_probs(head, h, rows_mb)
-            for k, row, p in zip(keys, rows_mb, probs):
-                res[val_token_to_index[k]] = p
+        for j in range(global_max(len(mbs))):
+            if j < len(mbs):
+                mb = mbs[j]
+                batch, idx = family.collate([e for e, _ in mb], pad, dev)
+                h = last_hidden(body, batch, idx)
+                rows_mb = [r for _, r in mb]
+                keys = [(r["id"], e["len"], tuple(e["input_ids"][:8].tolist())) for e, r in mb]
+                probs = head_probs(head, h, rows_mb)
+                for k, row, p in zip(keys, rows_mb, probs):
+                    res[val_token_to_index[k]] = p
+            else:
+                # Zero-weight pass keeps FSDP collectives aligned across ranks.
+                batch, idx = family.collate([val_enc[0]], pad, dev)
+                last_hidden(body, batch, idx)
         gathered = [None] * world
         dist.all_gather_object(gathered, res)
         probs = [None] * len(val)
