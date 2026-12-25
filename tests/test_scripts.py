@@ -53,7 +53,7 @@ def test_warmup_defaults(runner):
     args = calls[0]
     assert value(args, "--stage") == "warmup"
     assert value(args, "--base") == "/hub/models/Qwen/Qwen3.5-4B"
-    assert value(args, "--data").endswith("VQA-Decision/train.parquet")
+    assert value(args, "--data").endswith("Vision-Decision/train.parquet")
     assert value(args, "--out").startswith("/") and value(args, "--out").endswith("output")
 
 

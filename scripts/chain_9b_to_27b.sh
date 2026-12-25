@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 GPUS=${GPUS:-0,1}
 BASE_27B=${BASE_27B:-/hub/models/Qwen/Qwen3.8-27B}
-DATA=${DATA:-/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet}
+DATA=${DATA:-/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet}
 LOG_DIR=${LOG_DIR:-output/logs}
 PYTHON=${PYTHON:-.venv/bin/python}
 NEED_FREE_MB=${NEED_FREE_MB:-72000}

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = "/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet"
+DATA = "/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet"
 QWEN = "/hub/models/Qwen/Qwen3.5-4B"
 GEMMA = "/hub/models/google/gemma-4-E2B-it"
 

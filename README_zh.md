@@ -87,7 +87,7 @@
 ```text
 safeline/
 ├── __init__.py            # 包入口与版本
-├── data.py                # VQA-Decision 数据加载、prompt 模板、43 槽协议常量
+├── data.py                # Vision-Decision 数据加载、prompt 模板、43 槽协议常量
 ├── losses.py              # 监督损失：KL + 有序 RPS（+ 可选 Brier）
 ├── rlcd.py                # RLCD：恰当评分奖励、优势、策略损失、KL/锚定项
 ├── metrics.py             # 指标：KL、top1、ECE、AUROC、score MAE
@@ -113,6 +113,11 @@ scripts/
 ├── run_rl.sh              # 阶段 3：RLCD（LoRA / full）
 ├── serve.sh               # 部署推理服务
 └── query.sh               # curl 请求示例（支持 url/file/model/transport）
+bin/
+├── run_pipeline_27b.sh    # 一键流水线：prepare→warmup(1)→sft(2)→验证集分析→rl(2)→测试集报告
+├── prepare_data.py        # 强随机 8:2 train/test 切分（默认 seed=2030）
+├── analyze_sft.py         # 留出验证/测试集报告：对比 base / warmup / SFT / RL
+└── calibrate_27b.sh       # 吞吐/显存校准脚本（确定流水线 batch/micro 默认值）
 tests/
 ├── test_core.py           # 协议/损失/指标/RLCD 数学单测
 ├── test_modeling.py       # 家族识别与包结构测试
@@ -164,7 +169,7 @@ pip install -e .
 | `peft>=0.21` | LoRA 适配器 |
 | `accelerate>=1.0` | 设备与分布式辅助 |
 | `safetensors>=0.4` | 流式权重读取与保存 |
-| `pyarrow` / `pandas` | VQA-Decision parquet 数据 |
+| `pyarrow` / `pandas` | Vision-Decision parquet 数据 |
 | `pillow>=10` | 图像解码与预处理 |
 | `scikit-learn` | AUROC 等指标计算 |
 | `flash-linear-attention>=0.5.2` | Qwen3.5 Gated DeltaNet Triton 内核（推荐 CUDA） |
@@ -193,16 +198,16 @@ pip install -e .
 
 ```bash
 # 方式一：使用 huggingface-cli（推荐）
-huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/VQA-Decision
+huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/Vision-Decision
 
 # 方式二：git clone（需要 git-lfs）
 git lfs install
-git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
+git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/Vision-Decision
 ```
 
 下载后数据目录包含 `train.parquet` 与 `images/` 图片目录，训练时通过 `--data`（或脚本环境变量 `DATA`）指向 `train.parquet`。
 
-默认（本机）训练数据：`/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet`（可通过 `--data` 覆盖）。
+默认（本机）训练数据：`/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`（可通过 `--data` 覆盖）。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -288,7 +293,7 @@ bash scripts/run_rl.sh
 |---|---|---|
 | `GPUS` | `0,1` | 参与训练的 GPU 列表（同时决定 `nproc_per_node`） |
 | `BASE` | `/hub/models/Qwen/Qwen3.5-4B` | 底座模型目录 |
-| `DATA` | VQA-Decision `train.parquet` | 训练数据 |
+| `DATA` | Vision-Decision `train.parquet` | 训练数据 |
 | `INIT` | 空 / `output/models/sft/best`（RL） | 初始化 checkpoint |
 | `MODE` | `lora`（warmup 为 full） | `lora` 或 `full` |
 | `NAME` / `OUT` | 阶段名 / `output/models/$NAME` | 输出模型目录 |
@@ -303,12 +308,51 @@ bash scripts/run_rl.sh
 | `RESUME` | `0` | 设为 `1` 从 `<out>/state` 续训（无状态时退出码 2） |
 | `WORKERS` | `2` | 图像编码线程数 |
 
+### 一键流水线：`bin/run_pipeline_27b.sh`
+
+Qwen3.8-27B 的 LoRA 配方（准备数据 → warmup 1 epoch → SFT 2 epochs → 自动验证集分析 →
+RL 2 epochs → 测试集报告）在 GPU 0,1 上串成无人值守流水线，源数据为
+`/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`：
+
+```bash
+bash bin/run_pipeline_27b.sh            # checkpoint: output/models/27b-{warmup,sft,rl}
+SMOKE=1 NAME=27b-smoke bash bin/run_pipeline_27b.sh   # 每阶段 3 步冒烟
+```
+
+* **阶段 0 —— `bin/prepare_data.py`**：按 **seed 2030** 做强随机 **8:2 切分**，
+  输出 `output/data/{train,test}.parquet` 与 `manifest.json`。默认 `--by image`
+  将同一图片的 noul/score/choice 三行保持在同一侧（避免 test 集视觉泄漏）；
+  `--by row` 为字面行级切分。
+* 三个阶段（warmup、sft、rl）均在**随机顺序**的 80% 训练集上训练
+  （`RANDOM_ORDER=1` → `--random_order`，每 epoch 全表统一洗牌）。
+* 已有 `last/` checkpoint 的阶段自动跳过；`RESUME=1` 从各阶段保存的优化器状态续训；
+  `FORCE_SPLIT=1` 强制重建切分。
+* SFT 结束后自动输出 `output/logs/27b-sft-analysis.md`（base / warmup / SFT 的
+  KL / top-1 / ECE 对比），随后**无需确认**自动进入 RL；RL 完成后在
+  **留出测试集**上做 base/warmup/SFT/RL 四向终评（`output/logs/27b-test-report.md`）。
+* 所有超参均为环境变量（`BATCH_SFT`、`MICRO_SFT`、`EPOCHS_RL`、`SEED`、
+  `TRAIN_RATIO`、`SPLIT_BY`……），见脚本头部注释。
+* 校准结论（`bin/calibrate_27b.sh`，2×96GB）：更大 batch 不提升行吞吐（瓶颈为跨卡
+  FSDP all-gather），默认 `BATCH=128`，`MICRO_TOKENS` 分别为 8192/6144/4096，
+  峰值显存 32/43/68 GB，无需 CPU offload。
+
+### 单独准备数据切分
+
+```bash
+.venv/bin/python bin/prepare_data.py \
+    --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
+    --outdir output/data --seed 2030 --train_ratio 0.8 --by image
+```
+
+随后以 `output/data/train.parquet` 训练任意阶段（传 `--random_order`
+或设 `RANDOM_ORDER=1`，`scripts/run_*.sh` 现已默认开启）。
+
 ### 直接调用训练入口
 
 ```bash
 torchrun --nproc_per_node 2 -m safeline.train \
   --base /hub/models/Qwen/Qwen3.5-9B \
-  --data /hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet \
+  --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
   --out output/models/sft-qwen35-9b \
   --stage sft --mode lora --epochs 2 \
   --batch 128 --micro_tokens 4096 --image_tokens 128 --max_pixels 131072
@@ -358,7 +402,7 @@ RESUME=1 bash scripts/run_sft.sh
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `--base` | 必填 | 底座模型目录 |
-| `--data` | VQA-Decision parquet | 训练数据路径 |
+| `--data` | Vision-Decision parquet | 训练数据路径 |
 | `--init` | 空 | 上一阶段 checkpoint 目录 |
 | `--out` | 必填 | 输出目录（模型、history、state） |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |

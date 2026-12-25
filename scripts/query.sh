@@ -19,7 +19,7 @@
 set -euo pipefail
 
 URL=${URL:-http://127.0.0.1:20190}
-IMAGE=${IMAGE:-/hub/datasets/image/ZJUICSR/VQA-Decision/images/0000001.jpg}
+IMAGE=${IMAGE:-/hub/datasets/image/ZJUICSR/Vision-Decision/images/00/0000001.jpg}
 MODEL=${MODEL:-gemma-4-12b-jev}
 TRANSPORT=${TRANSPORT:-multipart}
 PYTHON=${PYTHON:-}

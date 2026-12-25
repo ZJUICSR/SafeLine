@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""VQA-Decision multimodal data pipeline for safeline.
+"""Vision-Decision multimodal data pipeline for safeline.
 
-The corpus is a parquet table (``/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet``)
+The corpus is a parquet table (``/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet``)
 whose rows describe an image-based decision problem:
 
 * ``kind == "noul"``: a yes/no question. Rows are normalised to options
@@ -131,7 +131,7 @@ def _normalise_target(target, rid, kind):
 
 
 def load_vqa_rows(parquet_path, root=None, limit=None, seed=None):
-    """Load the VQA-Decision parquet into normalised JEV training rows.
+    """Load the Vision-Decision parquet into normalised JEV training rows.
 
     Returns a list of dicts with keys
     ``id/kind/state/image/question/options/target/weight/lang/source/domain/version``.

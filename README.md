@@ -87,7 +87,7 @@ The framework detects the Hugging Face `model_type` and wraps each family in a d
 ```text
 safeline/
 ├── __init__.py            # package entry and version
-├── data.py                # VQA-Decision loading, prompt template, 43-slot protocol constants
+├── data.py                # Vision-Decision loading, prompt template, 43-slot protocol constants
 ├── losses.py              # supervised losses: KL + ordinal RPS (+ optional Brier)
 ├── rlcd.py                # RLCD: proper-scoring rewards, advantages, policy losses, KL/anchor
 ├── metrics.py             # KL, top-1, ECE, AUROC, score MAE
@@ -112,6 +112,11 @@ scripts/
 ├── run_rl.sh              # stage 3: RLCD (LoRA / full)
 ├── serve.sh               # deploy the inference server
 └── query.sh               # curl client example (url / file / model / transport)
+bin/
+├── run_pipeline_27b.sh    # one-shot warmup(1)→sft(2)→analyse→rl(2) pipeline, LoRA, GPUs 0,1
+├── prepare_data.py        # strong-random 8:2 train/test split (seed 2030) of the parquet
+├── analyze_sft.py         # held-out validation/test report comparing base/warmup/SFT/RL
+└── calibrate_27b.sh       # throughput/memory calibration sweep for the pipeline defaults
 tests/
 ├── test_core.py           # protocol, loss, metric and RLCD math tests
 ├── test_modeling.py       # family detection and package structure tests
@@ -170,7 +175,7 @@ Main dependencies (see `requirements.txt` for the full list):
 | `peft>=0.21` | LoRA adapters |
 | `accelerate>=1.0` | device and distributed helpers |
 | `safetensors>=0.4` | streaming weight loading/saving |
-| `pyarrow` / `pandas` | VQA-Decision parquet data |
+| `pyarrow` / `pandas` | Vision-Decision parquet data |
 | `pillow>=10` | image decoding and preprocessing |
 | `scikit-learn` | AUROC and other metrics |
 | `flash-linear-attention>=0.5.2` | Qwen3.5 Gated DeltaNet Triton kernels (recommended on CUDA) |
@@ -201,16 +206,16 @@ The dataset is hosted on Hugging Face: <https://huggingface.co/datasets/ZJUICSR/
 
 ```bash
 # Option 1: huggingface-cli (recommended)
-huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/VQA-Decision
+huggingface-cli download ZJUICSR/JEV-Vision --repo-type dataset --local-dir data/Vision-Decision
 
 # Option 2: git clone (requires git-lfs)
 git lfs install
-git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/VQA-Decision
+git clone https://huggingface.co/datasets/ZJUICSR/JEV-Vision data/Vision-Decision
 ```
 
 The downloaded directory contains `train.parquet` and the `images/` folder; point `--data` (or the script variable `DATA`) to `train.parquet`.
 
-The default local dataset used below is `/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet` (override with `--data`).
+The default local dataset used below is `/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet` (override with `--data`).
 
 | Field | Type | Description |
 |---|---|---|
@@ -296,7 +301,7 @@ Common script environment variables:
 |---|---|---|
 | `GPUS` | `0,1` | GPU list (also sets `nproc_per_node`) |
 | `BASE` | `/hub/models/Qwen/Qwen3.5-4B` | backbone model directory |
-| `DATA` | VQA-Decision `train.parquet` | training data |
+| `DATA` | Vision-Decision `train.parquet` | training data |
 | `INIT` | empty / `output/models/sft/best` (RL) | initialisation checkpoint |
 | `MODE` | `lora` (warmup: full) | `lora` or `full` |
 | `NAME` / `OUT` | stage name / `output/models/$NAME` | output model directory |
@@ -311,12 +316,51 @@ Common script environment variables:
 | `RESUME` | `0` | set to `1` to resume from `<out>/state` (exit 2 if absent) |
 | `WORKERS` | `2` | image encoding threads |
 
+### One-shot pipeline: `bin/run_pipeline_27b.sh`
+
+The 27B LoRA recipe (prepare data → warmup 1 epoch → SFT 2 epochs → validation
+analysis → RL 2 epochs → test report) is chained in a single headless script on
+GPUs 0,1 against `/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`:
+
+```bash
+bash bin/run_pipeline_27b.sh            # checkpoints: output/models/27b-{warmup,sft,rl}
+SMOKE=1 NAME=27b-smoke bash bin/run_pipeline_27b.sh   # 3-step-per-stage smoke run
+```
+
+* **Stage 0 — `bin/prepare_data.py`**: a strong random **8:2 train/test split**
+  (seed `2030`) is written to `output/data/{train,test}.parquet` plus a
+  `manifest.json`. Default `--by image` keeps all rows of one image on the same
+  side so the test set is never visually leaked; `--by row` is the literal
+  row-level split.
+* All three stages train on the **randomly ordered** 80% train set
+  (`RANDOM_ORDER=1` → `--random_order`, uniform epoch shuffle across kinds).
+* Completed stages are skipped when their `last/` checkpoint exists; `RESUME=1`
+  resumes each stage from its saved optimizer state; `FORCE_SPLIT=1` rebuilds the split.
+* After SFT, `bin/analyze_sft.py` writes `output/logs/27b-sft-analysis.md`
+  (KL / top-1 / ECE for base vs warmup vs SFT on the shared held-out split) and
+  the pipeline automatically proceeds into RL without manual confirmation.
+* After RL, a second `analyze_sft.py` run scores base/warmup/SFT/RL on the
+  **held-out test split** (`output/logs/27b-test-report.md`, `TEST_VAL_N=1000` rows).
+* All knobs are environment variables (`BATCH_SFT`, `MICRO_SFT`, `EPOCHS_RL`,
+  `SEED`, `TRAIN_RATIO`, `SPLIT_BY`, …); see the header comment of the script.
+
+### Preparing the data split standalone
+
+```bash
+.venv/bin/python bin/prepare_data.py \
+    --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
+    --outdir output/data --seed 2030 --train_ratio 0.8 --by image
+```
+
+Then train any stage on `output/data/train.parquet` (pass `--random_order` or set
+`RANDOM_ORDER=1`, which the `scripts/run_*.sh` wrappers now enable by default).
+
 ### Calling the trainer directly
 
 ```bash
 torchrun --nproc_per_node 2 -m safeline.train \
   --base /hub/models/Qwen/Qwen3.5-9B \
-  --data /hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet \
+  --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
   --out output/models/sft-qwen35-9b \
   --stage sft --mode lora --epochs 2 \
   --batch 128 --micro_tokens 4096 --image_tokens 128 --max_pixels 131072
@@ -366,7 +410,7 @@ Main `safeline/train.py` arguments:
 | Argument | Default | Description |
 |---|---|---|
 | `--base` | required | backbone model directory |
-| `--data` | VQA-Decision parquet | training data path |
+| `--data` | Vision-Decision parquet | training data path |
 | `--init` | empty | previous safeline checkpoint directory |
 | `--out` | required | output directory (models, history, state) |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |

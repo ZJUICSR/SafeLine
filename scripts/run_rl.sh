@@ -10,7 +10,7 @@ GPUS=${GPUS:-0,1}
 NPROC=$(echo "$GPUS" | tr ',' '\n' | wc -l)
 PYTHON=${PYTHON:-.venv/bin/python}
 BASE=${BASE:-/hub/models/Qwen/Qwen3.5-4B}
-DATA=${DATA:-/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet}
+DATA=${DATA:-/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet}
 INIT=${INIT:-output/models/sft/best}
 MODE=${MODE:-lora}
 NAME=${NAME:-rl}
@@ -43,6 +43,7 @@ SAVE_STATE_EVERY=${SAVE_STATE_EVERY:-100}
 MASTER_PORT=${MASTER_PORT:-29830}
 SEED=${SEED:-0}
 WORKERS=${WORKERS:-2}
+RANDOM_ORDER=${RANDOM_ORDER:-1}
 CPU_OFFLOAD=${CPU_OFFLOAD:-0}
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-8}
 export USE_HUB_KERNELS=${USE_HUB_KERNELS:-0}
@@ -60,6 +61,7 @@ if [[ "${RESUME:-0}" == "1" ]]; then
     resume_args=(--resume)
 fi
 extra_args=()
+[[ "${RANDOM_ORDER}" == "1" ]] && extra_args+=(--random_order)
 [[ "${NO_GC:-0}" == "1" ]] && extra_args+=(--no_gc)
 [[ "$CPU_OFFLOAD" == "1" ]] && extra_args+=(--cpu_offload)
 [[ "${SAVE_STEPS:-0}" == "1" ]] && extra_args+=(--save_steps)

@@ -20,7 +20,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Evaluate a safeline checkpoint")
     ap.add_argument("--base", required=True)
     ap.add_argument("--ckpt", required=True, help="safeline checkpoint directory")
-    ap.add_argument("--data", default="/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet")
+    ap.add_argument("--data", default="/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet")
     ap.add_argument("--max_pixels", type=int, default=262144)
     ap.add_argument("--image_tokens", type=int, default=0)
     ap.add_argument("--max_len", type=int, default=4096)

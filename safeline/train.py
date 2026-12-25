@@ -16,7 +16,7 @@ Stages (``--stage``):
   REINFORCE policy gradients are combined with an SFT anchor and an optional KL
   term to a frozen reference policy, using ``--mode lora`` or ``--mode full``.
 
-All stages share the VQA-Decision multimodal data pipeline, image-disjoint
+All stages share the Vision-Decision multimodal data pipeline, image-disjoint
 validation split, kind-stratified sampling, choice option augmentation, FSDP2
 sharding, gradient checkpointing and resumable training state.
 """
@@ -71,7 +71,7 @@ def parse_args(argv=None):
     """Parse command-line arguments for the three-stage trainer."""
     ap = argparse.ArgumentParser(description="safeline three-stage multimodal trainer")
     ap.add_argument("--base", required=True, help="local model directory of the backbone family")
-    ap.add_argument("--data", default="/hub/datasets/image/ZJUICSR/VQA-Decision/train.parquet")
+    ap.add_argument("--data", default="/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet")
     ap.add_argument("--init", default="", help="previous safeline checkpoint directory (SFT/RL initialization)")
     ap.add_argument("--out", required=True, help="output directory (checkpoints, history, state)")
     ap.add_argument("--stage", default="sft", choices=STAGES)
@@ -96,6 +96,9 @@ def parse_args(argv=None):
     ap.add_argument("--rps_w", type=float, default=0.5, help="ordinal RPS weight for score rows")
     ap.add_argument("--brier_w", type=float, default=0.0, help="optional Brier supervised loss weight")
     ap.add_argument("--perm", type=float, default=0.5, help="probability of permuting choice options")
+    ap.add_argument("--random_order", action="store_true",
+                    help="fully shuffle each epoch's row order (uniform across kinds) instead of "
+                         "the default kind-stratified round-robin interleaving")
     ap.add_argument("--clip_grad", type=float, default=5.0,
                     help="global gradient-norm clip threshold (<=0 disables clipping)")
     ap.add_argument("--reward", default="brier", choices=REWARDS, help="RL proper-scoring reward")
@@ -142,14 +145,21 @@ def setup_data(a, log):
     orders = {}
 
     def epoch_order(epoch):
-        """Return the deterministic, kind-stratified epoch permutation.
+        """Return the deterministic epoch permutation (stratified or fully random).
 
-        Each epoch shuffles every kind's rows once without replacement and
-        interleaves them round-robin, so every row is seen exactly once per
-        epoch and every batch keeps the same kind balance.
+        Default: each epoch shuffles every kind's rows once without replacement
+        and interleaves them round-robin, so every batch keeps the same kind
+        balance. With ``--random_order``: one uniform shuffle over all rows, so
+        kind composition varies batch to batch (a per-batch kind mix follows the
+        dataset's own ratios).
         """
         if epoch not in orders:
             rng = random.Random(a.seed * 1_000_003 + epoch)
+            if a.random_order:
+                order = list(range(len(train)))
+                rng.shuffle(order)
+                orders[epoch] = order
+                return order
             queues = []
             for k in sorted(by_kind):
                 idx = list(by_kind[k])
