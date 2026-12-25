@@ -106,14 +106,15 @@ safeline/
     ├── families.py        # Qwen3_5/Qwen4/Gemma4/Gemma4Unified/Muse families + FAMILIES registry
     ├── checkpoint.py      # sharded body loader, LoRA/full/head save & load, inference loader
     └── utils.py           # resolve_base_dir, checkpoint key normalisation
-scripts/
+scripts/                 # single-stage launcher primitives (see scripts/README.md)
 ├── run_warmup.sh          # stage 1: warmup
 ├── run_sft.sh             # stage 2: SFT (LoRA / full)
 ├── run_rl.sh              # stage 3: RLCD (LoRA / full)
 ├── serve.sh               # deploy the inference server
 └── query.sh               # curl client example (url / file / model / transport)
-bin/
-├── run_pipeline_27b.sh    # one-shot warmup(1)→sft(2)→analyse→rl(2) pipeline, LoRA, GPUs 0,1
+bin/                     # task-level entry points & orchestration (see bin/README.md)
+├── run_pipeline_27b.sh    # one-shot prepare→warmup(1)→sft(2)→analyse→rl(2)→test-report, GPUs 0,1
+├── chain_9b_to_27b.sh     # legacy 9B→27B chained recipe (superseded by run_pipeline_27b.sh)
 ├── prepare_data.py        # strong-random 8:2 train/test split (seed 2030) of the parquet
 ├── analyze_sft.py         # held-out validation/test report comparing base/warmup/SFT/RL
 └── calibrate_27b.sh       # throughput/memory calibration sweep for the pipeline defaults
@@ -126,6 +127,22 @@ output/
 ├── models/                # trained checkpoints (best/last/stepNNNNN)
 └── logs/                  # training and serving logs
 ```
+
+### `scripts/` vs `bin/`
+
+The two shell/python directories have distinct, non-overlapping roles:
+
+- **`scripts/` — launcher primitives.** Each script wraps exactly one operation
+  (one `safeline.train` stage, or the server/client) behind environment-variable
+  parameters. No orchestration, no dataset construction, no experiment recipes —
+  pure parameter forwarding. Directly runnable and reused by `bin/`.
+- **`bin/` — task-level entry points and orchestration.** Concrete workflows:
+  data preparation (`prepare_data.py`), multi-stage pipelines that compose the
+  `scripts/` primitives (`run_pipeline_27b.sh`, legacy `chain_9b_to_27b.sh`),
+  analysis (`analyze_sft.py`) and calibration (`calibrate_27b.sh`). Recipes and
+  hyper-parameter choices live here; the torchrun wiring stays in `scripts/`.
+
+Each directory carries a local `README.md` with its full conventions.
 
 ### Responsibilities and inheritance
 

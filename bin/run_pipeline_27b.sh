@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Qwen3.8-27B LoRA three-stage pipeline on GPUs 0,1 (headless, auto-chained):
 #
+#   0. prepare              strong random 8:2 train/test split of the parquet (seed 2030)
 #   1. warmup  (1 epoch)  frozen backbone, train only the 43-slot decision head
 #   2. sft     (2 epochs) LoRA r=32 on the backbone + decision-head distillation
 #   3. analyze            small held-out validation report: warmup vs SFT
 #   4. rl      (2 epochs) RLCD/GRPO LoRA continued from the SFT best checkpoint
+#   5. report             base/warmup/SFT/RL comparison on the held-out test split
 #
-# Every stage is skipped automatically when its final checkpoint already exists,
+# Task-level orchestration (this file and bin/README.md) composes the
+# single-stage primitives in scripts/; recipe values live here, torchrun wiring
+# lives there. Every stage is skipped when its final checkpoint already exists,
 # so a re-run resumes where the pipeline stopped. Checkpoints live under
 # output/models, logs under output/logs. RL starts automatically after the SFT
 # analysis (no manual confirmation).

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Wait for Qwen3.5-9B SFT to finish, run Qwen3.5-9B RLCD (3 epochs), then train
-# Qwen3.8-27B (warmup -> SFT -> RL).
+# Legacy chained recipe: Qwen3.5-9B (warmup -> SFT -> RL) followed by
+# Qwen3.8-27B (warmup -> SFT -> RL) on the same GPUs.
+#
+# Task-level orchestration lives under bin/ (see bin/README.md); single-stage
+# launchers stay in scripts/. For the current data protocol (8:2 split, seed
+# 2030, random epoch order) prefer bin/run_pipeline_27b.sh; this script predates
+# that protocol and is kept only to reproduce the original 9B->27B runs.
 #
 # CPU-offload analysis (measured on 2x96GB GPUs):
 #   - Qwen3.8-27B LoRA r=32 has 249.5M trainable parameters; FSDP2-sharded bf16 base

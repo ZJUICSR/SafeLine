@@ -107,14 +107,15 @@ safeline/
     │                      # Gemma4UnifiedFamily/MuseFamily 与 FAMILIES 注册表
     ├── checkpoint.py      # load_sharded_body、LoRA/全量/头加载与保存、推理加载
     └── utils.py           # 路径解析 resolve_base_dir、键名规范化
-scripts/
+scripts/               # 单阶段启动原语（约定见 scripts/README.md）
 ├── run_warmup.sh          # 阶段 1：warmup
 ├── run_sft.sh             # 阶段 2：SFT（LoRA / full）
 ├── run_rl.sh              # 阶段 3：RLCD（LoRA / full）
 ├── serve.sh               # 部署推理服务
 └── query.sh               # curl 请求示例（支持 url/file/model/transport）
-bin/
+bin/                   # 任务级入口与编排（约定见 bin/README.md）
 ├── run_pipeline_27b.sh    # 一键流水线：prepare→warmup(1)→sft(2)→验证集分析→rl(2)→测试集报告
+├── chain_9b_to_27b.sh     # 旧版 9B→27B 链式配方（已被 run_pipeline_27b.sh 取代）
 ├── prepare_data.py        # 强随机 8:2 train/test 切分（默认 seed=2030）
 ├── analyze_sft.py         # 留出验证/测试集报告：对比 base / warmup / SFT / RL
 └── calibrate_27b.sh       # 吞吐/显存校准脚本（确定流水线 batch/micro 默认值）

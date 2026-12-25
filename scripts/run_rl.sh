@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Stage 3: RLCD reinforcement learning of backbone + decision head.
+# Single-stage launcher primitive (see scripts/README.md); orchestration lives in bin/.
 #
 #   MODE=lora INIT=output/models/sft/best BASE=/hub/models/Qwen/Qwen3.5-4B bash scripts/run_rl.sh
 #   MODE=full ALGO=grpo GROUP_SIZE=4 KL_W=0.2 SFT_W=0.5 INIT=output/models/sft/best bash scripts/run_rl.sh

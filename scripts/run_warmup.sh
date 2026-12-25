@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Stage 1: warmup training of the JEV decision head with a frozen multimodal backbone.
+# Single-stage launcher primitive (see scripts/README.md); orchestration lives in bin/.
 #
 #   BASE=/hub/models/Qwen/Qwen3.5-4B bash scripts/run_warmup.sh
 #   BASE=/hub/models/google/gemma-4-E2B-it OUT=output/models/warmup-gemma4-e2b bash scripts/run_warmup.sh
