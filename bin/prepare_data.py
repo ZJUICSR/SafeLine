@@ -94,8 +94,12 @@ def main(argv=None):
     os.makedirs(a.outdir, exist_ok=True)
     train_path = os.path.join(a.outdir, a.train_name)
     test_path = os.path.join(a.outdir, a.test_name)
-    pq.write_table(train, train_path)
-    pq.write_table(test, test_path)
+    # Atomic writes (tmp + rename): re-running the deterministic split is always
+    # safe, and a concurrent reader never observes a half-written parquet.
+    for table_, path_ in ((train, train_path), (test, test_path)):
+        tmp = path_ + ".tmp"
+        pq.write_table(table_, tmp)
+        os.replace(tmp, path_)
 
     # Rows reference ``images/...`` relative to the source parquet; make that
     # base visible from --outdir so load_vqa_rows resolves the paths unchanged.

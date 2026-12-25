@@ -311,27 +311,36 @@ bash scripts/run_rl.sh
 
 ### 一键流水线：`bin/run_pipeline_27b.sh`
 
-Qwen3.8-27B 的 LoRA 配方（准备数据 → warmup 1 epoch → SFT 2 epochs → 自动验证集分析 →
-RL 2 epochs → 测试集报告）在 GPU 0,1 上串成无人值守流水线，源数据为
-`/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`：
+LoRA 配方（准备数据 → warmup 1 epoch → SFT 2 epochs → 自动验证集分析 →
+RL 2 epochs → 测试集报告）在 GPU 0,1 上串成无人值守流水线。**模型不写死，
+必须用 `--base` 传入**；各阶段可用 `--stages` 单独执行：
 
 ```bash
-bash bin/run_pipeline_27b.sh            # checkpoint: output/models/27b-{warmup,sft,rl}
-SMOKE=1 NAME=27b-smoke bash bin/run_pipeline_27b.sh   # 每阶段 3 步冒烟
+bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.8-27B    # 全部阶段
+bash bin/run_pipeline_27b.sh --base $BASE --stages sft,rl           # 从 SFT 续跑
+bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.5-4B --name smoke4b --stages warmup
+SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                   # 每阶段 3 步冒烟
 ```
 
-* **阶段 0 —— `bin/prepare_data.py`**：按 **seed 2030** 做强随机 **8:2 切分**，
+命令行参数：`--base PATH`（必填）、`--data 源parquet`（默认
+`/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`）、`--stages warmup|sft|rl|all`、
+`--name NAME`（默认取 base 目录名小写）、`--seed`（2030）、`--train-ratio`（0.8）、
+`--split-by image|row`。
+
+* **阶段 0 —— `bin/prepare_data.py` 每次强制执行**（按 seed 确定性生成 +
+  原子写入，重复运行安全且可自愈）：重建 **seed 2030** 的强随机 **8:2 切分**，
   输出 `output/data/{train,test}.parquet` 与 `manifest.json`。默认 `--by image`
   将同一图片的 noul/score/choice 三行保持在同一侧（避免 test 集视觉泄漏）；
   `--by row` 为字面行级切分。
 * 三个阶段（warmup、sft、rl）均在**随机顺序**的 80% 训练集上训练
   （`RANDOM_ORDER=1` → `--random_order`，每 epoch 全表统一洗牌）。
-* 已有 `last/` checkpoint 的阶段自动跳过；`RESUME=1` 从各阶段保存的优化器状态续训；
-  `FORCE_SPLIT=1` 强制重建切分。
-* SFT 结束后自动输出 `output/logs/27b-sft-analysis.md`（base / warmup / SFT 的
-  KL / top-1 / ECE 对比），随后**无需确认**自动进入 RL；RL 完成后在
-  **留出测试集**上做 base/warmup/SFT/RL 四向终评（`output/logs/27b-test-report.md`）。
-* 所有超参均为环境变量（`BATCH_SFT`、`MICRO_SFT`、`EPOCHS_RL`、`SEED`、
+* 被选中且已有 `last/` checkpoint 的阶段自动跳过；`RESUME=1` 从各阶段保存的
+  优化器状态续训。
+* 同时选中 SFT 与 RL 时，SFT 结束后自动输出 `output/logs/<name>-sft-analysis.md`
+  （base / warmup / SFT 的 KL / top-1 / ECE 对比），随后**无需确认**自动进入 RL；
+  RL 完成后在**留出测试集**上做 base/warmup/SFT/RL 四向终评
+  （`output/logs/<name>-test-report.md`）。
+* 所有超参仍为环境变量（`BATCH_SFT`、`MICRO_SFT`、`EPOCHS_RL`、`SEED`、
   `TRAIN_RATIO`、`SPLIT_BY`……），见脚本头部注释。
 * 校准结论（`bin/calibrate_27b.sh`，2×96GB）：更大 batch 不提升行吞吐（瓶颈为跨卡
   FSDP all-gather），默认 `BATCH=128`，`MICRO_TOKENS` 分别为 8192/6144/4096，

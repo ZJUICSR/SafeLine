@@ -335,31 +335,41 @@ Common script environment variables:
 
 ### One-shot pipeline: `bin/run_pipeline_27b.sh`
 
-The 27B LoRA recipe (prepare data → warmup 1 epoch → SFT 2 epochs → validation
+The LoRA recipe (prepare data → warmup 1 epoch → SFT 2 epochs → validation
 analysis → RL 2 epochs → test report) is chained in a single headless script on
-GPUs 0,1 against `/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`:
+GPUs 0,1. The backbone model is **never hard-coded** (`--base` is required) and
+stages can be selected individually:
 
 ```bash
-bash bin/run_pipeline_27b.sh            # checkpoints: output/models/27b-{warmup,sft,rl}
-SMOKE=1 NAME=27b-smoke bash bin/run_pipeline_27b.sh   # 3-step-per-stage smoke run
+bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.8-27B           # all stages
+bash bin/run_pipeline_27b.sh --base $BASE --stages sft,rl                  # resume from SFT
+bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.5-4B --name smoke4b \
+     --stages warmup                                                        # single stage, other model
+SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                           # 3-step-per-stage smoke run
 ```
 
-* **Stage 0 — `bin/prepare_data.py`**: a strong random **8:2 train/test split**
-  (seed `2030`) is written to `output/data/{train,test}.parquet` plus a
-  `manifest.json`. Default `--by image` keeps all rows of one image on the same
-  side so the test set is never visually leaked; `--by row` is the literal
-  row-level split.
+CLI: `--base PATH` (required), `--data SRC_PARQUET` (default
+`/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet`), `--stages warmup|sft|rl|all`,
+`--name NAME` (default: lowercased base directory name), `--seed` (2030),
+`--train-ratio` (0.8), `--split-by image|row`.
+
+* **Stage 0 — `bin/prepare_data.py` always runs** (seeded, deterministic and
+  atomically written, so re-running is safe): a strong random **8:2 train/test
+  split** is (re)built in `output/data/{train,test}.parquet` plus `manifest.json`.
+  Default `--by image` keeps all rows of one image on the same side so the test
+  set is never visually leaked; `--by row` is the literal row-level split.
 * All three stages train on the **randomly ordered** 80% train set
   (`RANDOM_ORDER=1` → `--random_order`, uniform epoch shuffle across kinds).
-* Completed stages are skipped when their `last/` checkpoint exists; `RESUME=1`
-  resumes each stage from its saved optimizer state; `FORCE_SPLIT=1` rebuilds the split.
-* After SFT, `bin/analyze_sft.py` writes `output/logs/27b-sft-analysis.md`
-  (KL / top-1 / ECE for base vs warmup vs SFT on the shared held-out split) and
-  the pipeline automatically proceeds into RL without manual confirmation.
+* Selected stages with an existing `last/` checkpoint are skipped; `RESUME=1`
+  resumes each stage from its saved optimizer state.
+* After SFT (when both SFT and RL are selected), `bin/analyze_sft.py` writes
+  `output/logs/<name>-sft-analysis.md` (KL / top-1 / ECE for base vs warmup vs
+  SFT on the shared held-out split) and the pipeline automatically proceeds
+  into RL without manual confirmation.
 * After RL, a second `analyze_sft.py` run scores base/warmup/SFT/RL on the
-  **held-out test split** (`output/logs/27b-test-report.md`, `TEST_VAL_N=1000` rows).
-* All knobs are environment variables (`BATCH_SFT`, `MICRO_SFT`, `EPOCHS_RL`,
-  `SEED`, `TRAIN_RATIO`, `SPLIT_BY`, …); see the header comment of the script.
+  **held-out test split** (`output/logs/<name>-test-report.md`, `TEST_VAL_N=1000` rows).
+* All knobs remain environment variables (`BATCH_SFT`, `MICRO_SFT`, `EPOCHS_RL`, …);
+  see the header comment of the script.
 
 ### Preparing the data split standalone
 
