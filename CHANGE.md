@@ -48,6 +48,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- **Epoch defaults updated**: SFT now defaults to **3 epochs** and RLCD to **2 epochs** (warmup stays 1). `safeline.train` default-epochs map is `{warmup: 1, sft: 3, rl: 2}` (explicit `--epochs`/`--steps` still win), and `scripts/run_pipeline.sh` `EPOCHS_SFT` default moved 2 → 3; README / README_zh recipe texts and argument tables updated. The previously running 2-epoch SFT was restarted from the warmup checkpoint under the new recipe (only 21 steps in, no state loss).
 - **`bin/` removed; all entry points consolidated into `scripts/`** with model-specific names stripped:
   - `bin/run_pipeline_27b.sh` → `scripts/run_pipeline.sh`, `bin/prepare_data.py` → `scripts/prepare_data.py`, `bin/analyze_sft.py` → `scripts/analyze_sft.py`, `bin/calibrate_27b.sh` → `scripts/calibrate.sh`; the `bin/` directory itself is deleted and earlier bin/-path references in scripts, docs and usage strings updated;
   - no hard-coded model names remain in the workflow scripts: `run_pipeline.sh` and `calibrate.sh` require `--base`, example strings use `/path/to/...` placeholders, and output tags derive from `--name` (default: lowercased base directory name);

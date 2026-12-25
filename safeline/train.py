@@ -78,9 +78,9 @@ def parse_args(argv=None):
     ap.add_argument("--mode", default="", choices=["", "lora", "full"],
                     help="lora: PEFT adapters on all linear layers; full: full fine-tuning "
                          "(default: lora for sft/rl, full for warmup)")
-    ap.add_argument("--steps", type=int, default=0, help="explicit optimizer steps; 0 uses --epochs or one epoch")
+    ap.add_argument("--steps", type=int, default=0, help="explicit optimizer steps; 0 uses --epochs or the stage default epochs")
     ap.add_argument("--epochs", type=float, default=0.0,
-                    help="number of training epochs (overrides default 1 epoch; ignored when --steps > 0)")
+                    help="number of training epochs (default when unset: warmup 1, sft 3, rl 2; ignored when --steps > 0)")
     ap.add_argument("--max_steps", type=int, default=0, help="stop early (smoke tests)")
     ap.add_argument("--batch", type=int, default=64, help="global rows per optimizer step")
     ap.add_argument("--micro_tokens", type=int, default=4096, help="real token budget per micro-batch per GPU")
@@ -130,8 +130,8 @@ def setup_data(a, log):
         val = random.Random(a.seed + 2).sample(val, a.val_n)
     repeat = a.group_size if (a.stage == "rl" and a.algo == "grpo") else 1
     steps_per_epoch = max(1, len(train) // max(1, a.batch))
-    # Default epoch count: 1 for warmup/SFT and 3 for RLCD (overridden by --epochs/--steps).
-    default_epochs = 3.0 if a.stage == "rl" else 1.0
+    # Default epoch count: 1 for warmup, 3 for SFT and 2 for RLCD (overridden by --epochs/--steps).
+    default_epochs = {"warmup": 1.0, "sft": 3.0, "rl": 2.0}[a.stage]
     epochs = a.epochs if a.epochs > 0 else default_epochs
     steps = a.steps or max(1, int(round(steps_per_epoch * epochs)))
     log(f"vision rows: train {len(train)}  val {len(val)}  epochs {epochs:g}  "

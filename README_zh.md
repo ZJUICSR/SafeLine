@@ -111,7 +111,7 @@ scripts/                 # 全部可运行入口（约定见 scripts/README.md�
 ├── run_warmup.sh          # 原语：阶段 1 warmup 启动器
 ├── run_sft.sh             # 原语：阶段 2 SFT 启动器（LoRA / full）
 ├── run_rl.sh              # 原语：阶段 3 RLCD 启动器（LoRA / full）
-├── run_pipeline.sh        # 工作流：prepare→warmup(1)→sft(2)→验证集分析→rl(2)→测试集报告
+├── run_pipeline.sh        # 工作流：prepare→warmup(1)→sft(3)→验证集分析→rl(2)→测试集报告
 ├── prepare_data.py        # 工具：强随机 8:2 train/test 切分（默认 seed=2030）
 ├── analyze_sft.py         # 工具：留出验证/测试集报告（base / warmup / SFT / RL）
 ├── calibrate.sh           # 工具：吞吐/显存校准（确定流水线 batch/micro 默认值）
@@ -309,7 +309,7 @@ bash scripts/run_rl.sh
 | `LOG_DIR` | `output/logs` | 日志目录 |
 | `BATCH` | `64` | 每优化步全局样本数 |
 | `MICRO_TOKENS` | `4096` | 每卡 micro-batch token 预算 |
-| `EPOCHS` / `STEPS` | `0` / `0` | 训练轮数 / 显式步数（`--steps` 优先；默认轮数：warmup/SFT 为 1，RL 为 3） |
+| `EPOCHS` / `STEPS` | `0` / `0` | 训练轮数 / 显式步数（`--steps` 优先；默认轮数：warmup 1、SFT 3、RL 2） |
 | `LORA_R` / `LORA_ALPHA` / `LORA_DROPOUT` | `32` / `32` / `0.05` | LoRA 配置 |
 | `LR` / `HEAD_LR` | `0`（阶段默认） | backbone / 决策头学习率 |
 | `CPU_OFFLOAD` | `0` | 设为 `1` 开启 FSDP2 CPU offload |
@@ -319,7 +319,7 @@ bash scripts/run_rl.sh
 
 ### 一键流水线：`scripts/run_pipeline.sh`
 
-LoRA 配方（准备数据 → warmup 1 epoch → SFT 2 epochs → 自动验证集分析 →
+LoRA 配方（准备数据 → warmup 1 epoch → SFT 3 epochs → 自动验证集分析 →
 RL 2 epochs → 测试集报告）在 GPU 0,1 上串成无人值守流水线。**模型不写死，
 必须用 `--base` 传入**；各阶段可用 `--stages` 单独执行：
 
@@ -425,7 +425,7 @@ RESUME=1 bash scripts/run_sft.sh
 | `--out` | 必填 | 输出目录（模型、history、state） |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |
 | `--mode` | 阶段决定 | `lora` / `full`（warmup 固定为 full/仅头） |
-| `--steps` / `--epochs` | `0` / `0` | 显式步数 / 训练轮数（优先级：`steps` > `epochs` > 默认轮数：warmup/SFT 为 1，RL 为 3） |
+| `--steps` / `--epochs` | `0` / `0` | 显式步数 / 训练轮数（优先级：`steps` > `epochs` > 默认轮数：warmup 1、SFT 3、RL 2） |
 | `--max_steps` | `0` | 提前停止（冒烟测试） |
 | `--batch` | `64` | 每优化步全局样本数 |
 | `--micro_tokens` | `4096` | 每卡 micro-batch 真实 token 预算 |

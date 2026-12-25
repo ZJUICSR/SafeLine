@@ -110,7 +110,7 @@ scripts/                 # all runnable entry points (see scripts/README.md)
 ├── run_warmup.sh          # primitive: stage 1 warmup launcher
 ├── run_sft.sh             # primitive: stage 2 SFT launcher (LoRA / full)
 ├── run_rl.sh              # primitive: stage 3 RLCD launcher (LoRA / full)
-├── run_pipeline.sh        # workflow: prepare→warmup(1)→sft(2)→analyse→rl(2)→test-report (--base)
+├── run_pipeline.sh        # workflow: prepare→warmup(1)→sft(3)→analyse→rl(2)→test-report (--base)
 ├── prepare_data.py        # tool: strong-random 8:2 train/test split (seed 2030)
 ├── analyze_sft.py         # tool: held-out validation/test report (base/warmup/SFT/RL)
 ├── calibrate.sh           # tool: throughput/memory calibration sweep
@@ -320,7 +320,7 @@ Common script environment variables:
 | `LOG_DIR` | `output/logs` | log directory |
 | `BATCH` | `64` | global rows per optimizer step |
 | `MICRO_TOKENS` | `4096` | real token budget per micro-batch per GPU |
-| `EPOCHS` / `STEPS` | `0` / `0` | epochs / explicit steps (`--steps` takes precedence; default epochs: 1 for warmup/SFT, 3 for RL) |
+| `EPOCHS` / `STEPS` | `0` / `0` | epochs / explicit steps (`--steps` takes precedence; default epochs: warmup 1, sft 3, rl 2) |
 | `LORA_R` / `LORA_ALPHA` / `LORA_DROPOUT` | `32` / `32` / `0.05` | LoRA configuration |
 | `LR` / `HEAD_LR` | `0` (stage default) | backbone / head learning rate |
 | `CPU_OFFLOAD` | `0` | set to `1` to enable FSDP2 CPU offload |
@@ -330,7 +330,7 @@ Common script environment variables:
 
 ### One-shot pipeline: `scripts/run_pipeline.sh`
 
-The LoRA recipe (prepare data → warmup 1 epoch → SFT 2 epochs → validation
+The LoRA recipe (prepare data → warmup 1 epoch → SFT 3 epochs → validation
 analysis → RL 2 epochs → test report) is chained in a single headless script on
 GPUs 0,1. The backbone model is **never hard-coded** (`--base` is required) and
 stages can be selected individually:
@@ -437,7 +437,7 @@ Main `safeline/train.py` arguments:
 | `--out` | required | output directory (models, history, state) |
 | `--stage` | `sft` | `warmup` / `sft` / `rl` |
 | `--mode` | stage-dependent | `lora` / `full` (warmup is always head-only) |
-| `--steps` / `--epochs` | `0` / `0` | explicit steps / epochs (priority: `steps` > `epochs` > default epochs: 1 for warmup/SFT, 3 for RL) |
+| `--steps` / `--epochs` | `0` / `0` | explicit steps / epochs (priority: `steps` > `epochs` > default epochs: warmup 1, sft 3, rl 2) |
 | `--max_steps` | `0` | early stop (smoke tests) |
 | `--batch` | `64` | global rows per optimizer step |
 | `--micro_tokens` | `4096` | real token budget per micro-batch per GPU |

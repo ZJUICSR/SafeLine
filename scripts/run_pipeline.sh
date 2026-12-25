@@ -56,9 +56,9 @@ CLIP_GRAD=${CLIP_GRAD:-5}
 WORKERS=${WORKERS:-16}
 CPU_OFFLOAD=${CPU_OFFLOAD:-0}
 
-# Epochs per stage (task spec: warmup 1, sft 2, rl 2).
+# Epochs per stage (current spec: warmup 1, sft 3, rl 2).
 EPOCHS_WARMUP=${EPOCHS_WARMUP:-1}
-EPOCHS_SFT=${EPOCHS_SFT:-2}
+EPOCHS_SFT=${EPOCHS_SFT:-3}
 EPOCHS_RL=${EPOCHS_RL:-2}
 
 # Per-stage batch / token budgets.
