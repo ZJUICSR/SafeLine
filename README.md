@@ -106,18 +106,16 @@ safeline/
     ├── families.py        # Qwen3_5/Qwen4/Gemma4/Gemma4Unified/Muse families + FAMILIES registry
     ├── checkpoint.py      # sharded body loader, LoRA/full/head save & load, inference loader
     └── utils.py           # resolve_base_dir, checkpoint key normalisation
-scripts/                 # single-stage launcher primitives (see scripts/README.md)
-├── run_warmup.sh          # stage 1: warmup
-├── run_sft.sh             # stage 2: SFT (LoRA / full)
-├── run_rl.sh              # stage 3: RLCD (LoRA / full)
+scripts/                 # all runnable entry points (see scripts/README.md)
+├── run_warmup.sh          # primitive: stage 1 warmup launcher
+├── run_sft.sh             # primitive: stage 2 SFT launcher (LoRA / full)
+├── run_rl.sh              # primitive: stage 3 RLCD launcher (LoRA / full)
+├── run_pipeline.sh        # workflow: prepare→warmup(1)→sft(2)→analyse→rl(2)→test-report (--base)
+├── prepare_data.py        # tool: strong-random 8:2 train/test split (seed 2030)
+├── analyze_sft.py         # tool: held-out validation/test report (base/warmup/SFT/RL)
+├── calibrate.sh           # tool: throughput/memory calibration sweep
 ├── serve.sh               # deploy the inference server
 └── query.sh               # curl client example (url / file / model / transport)
-bin/                     # task-level entry points & orchestration (see bin/README.md)
-├── run_pipeline_27b.sh    # one-shot prepare→warmup(1)→sft(2)→analyse→rl(2)→test-report, GPUs 0,1
-├── chain_9b_to_27b.sh     # legacy 9B→27B chained recipe (superseded by run_pipeline_27b.sh)
-├── prepare_data.py        # strong-random 8:2 train/test split (seed 2030) of the parquet
-├── analyze_sft.py         # held-out validation/test report comparing base/warmup/SFT/RL
-└── calibrate_27b.sh       # throughput/memory calibration sweep for the pipeline defaults
 tests/
 ├── test_core.py           # protocol, loss, metric and RLCD math tests
 ├── test_modeling.py       # family detection and package structure tests
@@ -128,21 +126,18 @@ output/
 └── logs/                  # training and serving logs
 ```
 
-### `scripts/` vs `bin/`
+### Inside `scripts/`
 
-The two shell/python directories have distinct, non-overlapping roles:
+All runnable shell/python entry points live in `scripts/` (conventions in
+`scripts/README.md`), in two layers:
 
-- **`scripts/` — launcher primitives.** Each script wraps exactly one operation
-  (one `safeline.train` stage, or the server/client) behind environment-variable
-  parameters. No orchestration, no dataset construction, no experiment recipes —
-  pure parameter forwarding. Directly runnable and reused by `bin/`.
-- **`bin/` — task-level entry points and orchestration.** Concrete workflows:
-  data preparation (`prepare_data.py`), multi-stage pipelines that compose the
-  `scripts/` primitives (`run_pipeline_27b.sh`, legacy `chain_9b_to_27b.sh`),
-  analysis (`analyze_sft.py`) and calibration (`calibrate_27b.sh`). Recipes and
-  hyper-parameter choices live here; the torchrun wiring stays in `scripts/`.
-
-Each directory carries a local `README.md` with its full conventions.
+- **launcher primitives** (`run_warmup.sh` / `run_sft.sh` / `run_rl.sh` /
+  `serve.sh` / `query.sh`): each wraps exactly one operation behind
+  environment-variable parameters, with no orchestration logic;
+- **workflows and tools** (`run_pipeline.sh`, `prepare_data.py`,
+  `analyze_sft.py`, `calibrate.sh`): data preparation, multi-stage pipelines
+  that compose the primitives, analysis and calibration. Model, data and run
+  names are passed as arguments (`--base` etc.), never hard-coded.
 
 ### Responsibilities and inheritance
 
@@ -333,7 +328,7 @@ Common script environment variables:
 | `RESUME` | `0` | set to `1` to resume from `<out>/state` (exit 2 if absent) |
 | `WORKERS` | `2` | image encoding threads |
 
-### One-shot pipeline: `bin/run_pipeline_27b.sh`
+### One-shot pipeline: `scripts/run_pipeline.sh`
 
 The LoRA recipe (prepare data → warmup 1 epoch → SFT 2 epochs → validation
 analysis → RL 2 epochs → test report) is chained in a single headless script on
@@ -341,11 +336,11 @@ GPUs 0,1. The backbone model is **never hard-coded** (`--base` is required) and
 stages can be selected individually:
 
 ```bash
-bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.8-27B           # all stages
-bash bin/run_pipeline_27b.sh --base $BASE --stages sft,rl                  # resume from SFT
-bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.5-4B --name smoke4b \
+bash scripts/run_pipeline.sh --base /hub/models/Qwen/Qwen3.8-27B    # all stages (any model via --base)
+bash scripts/run_pipeline.sh --base $BASE --stages sft,rl                  # resume from SFT
+bash scripts/run_pipeline.sh --base /path/to/small-model --name smoke \
      --stages warmup                                                        # single stage, other model
-SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                           # 3-step-per-stage smoke run
+SMOKE=1 bash scripts/run_pipeline.sh --base $BASE                           # 3-step-per-stage smoke run
 ```
 
 CLI: `--base PATH` (required), `--data SRC_PARQUET` (default
@@ -353,7 +348,7 @@ CLI: `--base PATH` (required), `--data SRC_PARQUET` (default
 `--name NAME` (default: lowercased base directory name), `--seed` (2030),
 `--train-ratio` (0.8), `--split-by image|row`.
 
-* **Stage 0 — `bin/prepare_data.py` always runs** (seeded, deterministic and
+* **Stage 0 — `scripts/prepare_data.py` always runs** (seeded, deterministic and
   atomically written, so re-running is safe): a strong random **8:2 train/test
   split** is (re)built in `output/data/{train,test}.parquet` plus `manifest.json`.
   Default `--by image` keeps all rows of one image on the same side so the test
@@ -362,7 +357,7 @@ CLI: `--base PATH` (required), `--data SRC_PARQUET` (default
   (`RANDOM_ORDER=1` → `--random_order`, uniform epoch shuffle across kinds).
 * Selected stages with an existing `last/` checkpoint are skipped; `RESUME=1`
   resumes each stage from its saved optimizer state.
-* After SFT (when both SFT and RL are selected), `bin/analyze_sft.py` writes
+* After SFT (when both SFT and RL are selected), `scripts/analyze_sft.py` writes
   `output/logs/<name>-sft-analysis.md` (KL / top-1 / ECE for base vs warmup vs
   SFT on the shared held-out split) and the pipeline automatically proceeds
   into RL without manual confirmation.
@@ -374,7 +369,7 @@ CLI: `--base PATH` (required), `--data SRC_PARQUET` (default
 ### Preparing the data split standalone
 
 ```bash
-.venv/bin/python bin/prepare_data.py \
+.venv/bin/python scripts/prepare_data.py \
     --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
     --outdir output/data --seed 2030 --train_ratio 0.8 --by image
 ```

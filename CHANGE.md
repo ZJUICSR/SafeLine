@@ -48,7 +48,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
-- **`bin/run_pipeline_27b.sh` CLI redesign**:
+- **`bin/` removed; all entry points consolidated into `scripts/`** with model-specific names stripped:
+  - `bin/run_pipeline_27b.sh` → `scripts/run_pipeline.sh`, `bin/prepare_data.py` → `scripts/prepare_data.py`, `bin/analyze_sft.py` → `scripts/analyze_sft.py`, `bin/calibrate_27b.sh` → `scripts/calibrate.sh`; the `bin/` directory itself is deleted and earlier bin/-path references in scripts, docs and usage strings updated;
+  - no hard-coded model names remain in the workflow scripts: `run_pipeline.sh` and `calibrate.sh` require `--base`, example strings use `/path/to/...` placeholders, and output tags derive from `--name` (default: lowercased base directory name);
+  - `scripts/README.md` rewritten to describe both layers in the unified directory — single-stage launcher primitives (`run_warmup/sft/rl.sh`, `serve.sh`, `query.sh`) and task-level workflows/tools (`run_pipeline.sh`, `prepare_data.py`, `analyze_sft.py`, `calibrate.sh`);
+  - legacy `bin/chain_9b_to_27b.sh` deleted (old 9B→27B protocol recipe kept only in git history; the generalised `run_pipeline.sh` covers current use);
+  - README / README_zh module trees and pipeline sections updated accordingly.
+- **`bin/run_pipeline_27b.sh` CLI redesign** (now `scripts/run_pipeline.sh`):
   - the backbone model is no longer hard-coded: `--base PATH` is now mandatory (env `BASE` still works); `--data/--stages/--name/--seed/--train-ratio/--split-by` added, `-h` prints usage; unknown args and invalid stage tokens exit 2;
   - staged execution: `--stages warmup|sft|rl|all` (comma-separated subsets allowed) runs only the selected stages; the SFT-analysis step runs only when both SFT and RL are selected, the final test report only when RL runs; per-stage `MASTER_PORT` derived from `MASTER_PORT_BASE` (29840/41/42) so pipelines can coexist;
   - `bin/prepare_data.py` now runs **unconditionally** before every training invocation (deterministic for fixed seed + ratio, replacing the `FORCE_SPLIT` opt-out), which both enforces the 8:2 protocol and self-heals a missing/corrupted split; `prepare_data.py` writes atomically via tmp+rename so a running trainer's mmap-ed parquet stays valid across re-runs;

@@ -107,18 +107,16 @@ safeline/
     │                      # Gemma4UnifiedFamily/MuseFamily 与 FAMILIES 注册表
     ├── checkpoint.py      # load_sharded_body、LoRA/全量/头加载与保存、推理加载
     └── utils.py           # 路径解析 resolve_base_dir、键名规范化
-scripts/               # 单阶段启动原语（约定见 scripts/README.md）
-├── run_warmup.sh          # 阶段 1：warmup
-├── run_sft.sh             # 阶段 2：SFT（LoRA / full）
-├── run_rl.sh              # 阶段 3：RLCD（LoRA / full）
+scripts/                 # 全部可运行入口（约定见 scripts/README.md）
+├── run_warmup.sh          # 原语：阶段 1 warmup 启动器
+├── run_sft.sh             # 原语：阶段 2 SFT 启动器（LoRA / full）
+├── run_rl.sh              # 原语：阶段 3 RLCD 启动器（LoRA / full）
+├── run_pipeline.sh        # 工作流：prepare→warmup(1)→sft(2)→验证集分析→rl(2)→测试集报告
+├── prepare_data.py        # 工具：强随机 8:2 train/test 切分（默认 seed=2030）
+├── analyze_sft.py         # 工具：留出验证/测试集报告（base / warmup / SFT / RL）
+├── calibrate.sh           # 工具：吞吐/显存校准（确定流水线 batch/micro 默认值）
 ├── serve.sh               # 部署推理服务
 └── query.sh               # curl 请求示例（支持 url/file/model/transport）
-bin/                   # 任务级入口与编排（约定见 bin/README.md）
-├── run_pipeline_27b.sh    # 一键流水线：prepare→warmup(1)→sft(2)→验证集分析→rl(2)→测试集报告
-├── chain_9b_to_27b.sh     # 旧版 9B→27B 链式配方（已被 run_pipeline_27b.sh 取代）
-├── prepare_data.py        # 强随机 8:2 train/test 切分（默认 seed=2030）
-├── analyze_sft.py         # 留出验证/测试集报告：对比 base / warmup / SFT / RL
-└── calibrate_27b.sh       # 吞吐/显存校准脚本（确定流水线 batch/micro 默认值）
 tests/
 ├── test_core.py           # 协议/损失/指标/RLCD 数学单测
 ├── test_modeling.py       # 家族识别与包结构测试
@@ -128,6 +126,16 @@ output/
 ├── models/                # 训练产出模型（best/last/stepNNNNN）
 └── logs/                  # 训练与部署日志
 ```
+
+### `scripts/` 目录内部
+
+全部可运行的 shell/python 入口集中在 `scripts/`（约定详见 `scripts/README.md`），分两层：
+
+- **单阶段启动原语**（`run_warmup.sh` / `run_sft.sh` / `run_rl.sh` / `serve.sh` /
+  `query.sh`）：每个脚本只封装一个操作，纯环境变量参数转发，不含编排逻辑；
+- **工作流与工具**（`run_pipeline.sh`、`prepare_data.py`、`analyze_sft.py`、
+  `calibrate.sh`）：数据准备、组合原语的多阶段流水线、效果分析与参数校准。
+  模型、数据与运行名一律由参数传入（如 `--base`），不写死。
 
 ### 模块职责与继承关系
 
@@ -309,17 +317,17 @@ bash scripts/run_rl.sh
 | `RESUME` | `0` | 设为 `1` 从 `<out>/state` 续训（无状态时退出码 2） |
 | `WORKERS` | `2` | 图像编码线程数 |
 
-### 一键流水线：`bin/run_pipeline_27b.sh`
+### 一键流水线：`scripts/run_pipeline.sh`
 
 LoRA 配方（准备数据 → warmup 1 epoch → SFT 2 epochs → 自动验证集分析 →
 RL 2 epochs → 测试集报告）在 GPU 0,1 上串成无人值守流水线。**模型不写死，
 必须用 `--base` 传入**；各阶段可用 `--stages` 单独执行：
 
 ```bash
-bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.8-27B    # 全部阶段
-bash bin/run_pipeline_27b.sh --base $BASE --stages sft,rl           # 从 SFT 续跑
-bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.5-4B --name smoke4b --stages warmup
-SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                   # 每阶段 3 步冒烟
+bash scripts/run_pipeline.sh --base /hub/models/Qwen/Qwen3.8-27B    # 全部阶段
+bash scripts/run_pipeline.sh --base $BASE --stages sft,rl           # 从 SFT 续跑
+bash scripts/run_pipeline.sh --base /path/to/small-model --name smoke --stages warmup
+SMOKE=1 bash scripts/run_pipeline.sh --base $BASE                   # 每阶段 3 步冒烟
 ```
 
 命令行参数：`--base PATH`（必填）、`--data 源parquet`（默认
@@ -327,7 +335,7 @@ SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                   # 每阶段 
 `--name NAME`（默认取 base 目录名小写）、`--seed`（2030）、`--train-ratio`（0.8）、
 `--split-by image|row`。
 
-* **阶段 0 —— `bin/prepare_data.py` 每次强制执行**（按 seed 确定性生成 +
+* **阶段 0 —— `scripts/prepare_data.py` 每次强制执行**（按 seed 确定性生成 +
   原子写入，重复运行安全且可自愈）：重建 **seed 2030** 的强随机 **8:2 切分**，
   输出 `output/data/{train,test}.parquet` 与 `manifest.json`。默认 `--by image`
   将同一图片的 noul/score/choice 三行保持在同一侧（避免 test 集视觉泄漏）；
@@ -342,14 +350,14 @@ SMOKE=1 bash bin/run_pipeline_27b.sh --base $BASE                   # 每阶段 
   （`output/logs/<name>-test-report.md`）。
 * 所有超参仍为环境变量（`BATCH_SFT`、`MICRO_SFT`、`EPOCHS_RL`、`SEED`、
   `TRAIN_RATIO`、`SPLIT_BY`……），见脚本头部注释。
-* 校准结论（`bin/calibrate_27b.sh`，2×96GB）：更大 batch 不提升行吞吐（瓶颈为跨卡
+* 校准结论（`scripts/calibrate.sh`，2×96GB）：更大 batch 不提升行吞吐（瓶颈为跨卡
   FSDP all-gather），默认 `BATCH=128`，`MICRO_TOKENS` 分别为 8192/6144/4096，
   峰值显存 32/43/68 GB，无需 CPU offload。
 
 ### 单独准备数据切分
 
 ```bash
-.venv/bin/python bin/prepare_data.py \
+.venv/bin/python scripts/prepare_data.py \
     --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
     --outdir output/data --seed 2030 --train_ratio 0.8 --by image
 ```

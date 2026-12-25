@@ -19,7 +19,7 @@ Image references in the parquet are relative to the *source* directory
 ``--outdir``; otherwise ``safeline.data.load_vqa_rows`` (which resolves against
 the parquet's own directory) would not find the images.
 
-    .venv/bin/python bin/prepare_data.py \
+    .venv/bin/python scripts/prepare_data.py \
         --data /hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet \
         --outdir output/data --seed 2030 --train_ratio 0.8
 """

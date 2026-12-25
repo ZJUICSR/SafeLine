@@ -15,10 +15,10 @@ process) because FSDP2 module state keeps reference cycles that ``del`` +
 clean before the next load. The report (Markdown + JSON) is informational: the
 pipeline continues into the RL stage automatically regardless of the outcome.
 
-    CUDA_VISIBLE_DEVICES=1 .venv/bin/python bin/analyze_sft.py \
-        --base /hub/models/Qwen/Qwen3.8-27B \
-        --warmup output/models/27b-warmup/best --sft output/models/27b-sft/best \
-        --report output/logs/27b-sft-analysis.md
+    CUDA_VISIBLE_DEVICES=1 .venv/bin/python scripts/analyze_sft.py \
+        --base /path/to/backbone-model \
+        --warmup output/models/<name>-warmup/best --sft output/models/<name>-sft/best \
+        --report output/logs/<name>-sft-analysis.md
 """
 import argparse
 import json
@@ -36,7 +36,7 @@ def parse_args(argv=None):
     ap.add_argument("--base", required=True, help="backbone model directory")
     ap.add_argument("--data", default="/hub/datasets/image/ZJUICSR/Vision-Decision/train.parquet")
     ap.add_argument("--test_data", default="",
-                    help="evaluate on this held-out parquet (bin/prepare_data.py test split) "
+                    help="evaluate on this held-out parquet (scripts/prepare_data.py test split) "
                          "instead of the trainer's in-loop validation split")
     ap.add_argument("--warmup", default="", help="warmup checkpoint dir (frozen body + head.pt)")
     ap.add_argument("--sft", default="", help="SFT checkpoint dir (LoRA adapter + head.pt)")

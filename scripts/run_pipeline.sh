@@ -2,20 +2,19 @@
 # Three-stage LoRA training pipeline: prepare data -> warmup -> sft ->
 # (validation analysis) -> rl -> (held-out test report).
 #
-# Design rules (see bin/README.md):
+# Design rules (see scripts/README.md):
 #   * the backbone model is NEVER hard-coded: pass it with --base (or BASE=...);
 #   * stages can be selected individually: --stages warmup | sft | rl | all or a
 #     comma-separated subset (default: all three, fully chained);
-#   * bin/prepare_data.py runs unconditionally before any training stage
+#   * scripts/prepare_data.py runs unconditionally before any training stage
 #     (deterministic for a fixed seed, so re-running is safe and self-healing);
 #   * stage execution is delegated to the single-stage primitives in scripts/.
 #
 # Usage:
-#   bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.8-27B
-#   bash bin/run_pipeline_27b.sh --base $BASE --stages warmup
-#   bash bin/run_pipeline_27b.sh --base $BASE --stages sft,rl --name 27b
-#   SMOKE=1 bash bin/run_pipeline_27b.sh --base /hub/models/Qwen/Qwen3.5-4B \
-#       --stages warmup --name smoke4b
+#   bash scripts/run_pipeline.sh --base /path/to/backbone-model
+#   bash scripts/run_pipeline.sh --base $BASE --stages warmup
+#   bash scripts/run_pipeline.sh --base $BASE --stages sft,rl --name myrun
+#   SMOKE=1 bash scripts/run_pipeline.sh --base $SMALL_BASE --stages warmup --name smoke
 #
 # CLI options: --base PATH (required) | --data SRC_PARQUET | --stages LIST |
 #              --name NAME | --seed N | --train-ratio R | --split-by image|row | -h
@@ -24,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -177,11 +176,11 @@ log "src_data=$SRC_DATA split_by=$SPLIT_BY seed=$SEED ratio=$TRAIN_RATIO"
 log "gpus=$GPUS epochs=warmup:$EPOCHS_WARMUP,sft:$EPOCHS_SFT,rl:$EPOCHS_RL max_steps=$MAX_STEPS random_order=$RANDOM_ORDER"
 
 # ------------------------------------------------- 0) prepare data (always run)
-# bin/prepare_data.py is deterministic for a given (source, seed, ratio, mode),
+# scripts/prepare_data.py is deterministic for a given (source, seed, ratio, mode),
 # so unconditional execution both enforces the protocol and self-heals a
 # missing/corrupted split. It writes atomically (tmp + rename).
 log "=== preparing train/test split (by=$SPLIT_BY, seed=$SEED, ratio=$TRAIN_RATIO) ==="
-if ! "$PYTHON" bin/prepare_data.py --data "$SRC_DATA" --outdir "$DATA_DIR" \
+if ! "$PYTHON" scripts/prepare_data.py --data "$SRC_DATA" --outdir "$DATA_DIR" \
         --seed "$SEED" --train_ratio "$TRAIN_RATIO" --by "$SPLIT_BY" 2>&1 | tee -a "$PIPE_LOG"; then
     log "!!! prepare_data FAILED; pipeline stops"
     exit 1
@@ -219,7 +218,7 @@ fi
 # proceeds automatically. Runs only when the sft->rl hand-off is in scope.
 if want sft && want rl && [[ "${ANALYZE:-1}" == "1" ]]; then
     log "=== SFT validation analysis (auto, then RL continues) ==="
-    if CUDA_VISIBLE_DEVICES="${ANALYZE_GPU:-1}" "$PYTHON" bin/analyze_sft.py \
+    if CUDA_VISIBLE_DEVICES="${ANALYZE_GPU:-1}" "$PYTHON" scripts/analyze_sft.py \
             --base "$BASE" --data "$DATA" \
             --warmup "$OUT_WARMUP/best" --sft "$OUT_SFT/best" \
             --val_images "$VAL_IMAGES" --val_n "$VAL_N" --seed "$SEED" \
@@ -252,7 +251,7 @@ fi
 # Final held-out test-split comparison (base/warmup/sft/rl).
 if want rl && [[ "${EVAL_TEST:-1}" == "1" ]]; then
     log "=== final test-split report ($TEST_DATA, $TEST_VAL_N rows) ==="
-    if CUDA_VISIBLE_DEVICES="${ANALYZE_GPU:-1}" "$PYTHON" bin/analyze_sft.py \
+    if CUDA_VISIBLE_DEVICES="${ANALYZE_GPU:-1}" "$PYTHON" scripts/analyze_sft.py \
             --base "$BASE" --data "$DATA" --test_data "$TEST_DATA" \
             --warmup "$OUT_WARMUP/best" --sft "$OUT_SFT/best" --rl "$OUT_RL/best" \
             --val_n "$TEST_VAL_N" --seed "$SEED" \

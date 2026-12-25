@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Stage 2: supervised fine-tuning (SFT) of backbone + decision head.
-# Single-stage launcher primitive (see scripts/README.md); orchestration lives in bin/.
+# Single-stage launcher primitive (see scripts/README.md); workflows/analysis live beside it.
 #
 #   MODE=lora BASE=/hub/models/Qwen/Qwen3.5-4B bash scripts/run_sft.sh
 #   MODE=full BASE=/hub/models/Qwen/Qwen3.8-27B/Qwen/Qwen3___8-27B bash scripts/run_sft.sh
